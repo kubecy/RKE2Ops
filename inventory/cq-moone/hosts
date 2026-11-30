@@ -5,7 +5,7 @@
 ## 控制平面 (control-plane + etcd) 节点
 [rke2_server]
 ## 注意: 每个环境必须有且仅有一台主机标记 init_master=true（首台初始化节点）
-cq-moone-master1 ansible_host=192.168.1.11 init_master=true ansible_python_interpreter=/usr/bin/python3
+cq-moone-master1 ansible_host=192.168.1.11 init_master=true 
 #cq-moone-master2 ansible_host=192.168.1.62
 #cq-moone-master3 ansible_host=192.168.1.63
 
@@ -19,6 +19,7 @@ cq-moone-master1 ansible_host=192.168.1.11 init_master=true ansible_python_inter
 #cq-moone-worker2
 
 [all:vars]
+ansible_python_interpreter=/usr/bin/python3
 ansible_ssh_user=admin
 ansible_become_user=root
 ansible_become_method=su

@@ -435,12 +435,12 @@ cmd_ssh_copy() {
   local -A host_pass_b64=()
   local cur_host="" line
   local re_host="^[[:space:]]{2}[A-Za-z0-9_.-]+:[[:space:]]*$"
-  local re_sudopass="^[[:space:]]{4}sudopass:[[:space:]]*[\"']?([^\"'[:space:]]+)[\"']?"
+  local re_passfree="^[[:space:]]{4}passfree:[[:space:]]*[\"']?([^\"'[:space:]]+)[\"']?"
   while IFS= read -r line; do
     if [[ "${line}" =~ ${re_host} ]]; then
       cur_host="${line//[[:space:]]/}"
       cur_host="${cur_host%:}"
-    elif [[ -n "${cur_host}" && "${line}" =~ ${re_sudopass} ]]; then
+    elif [[ -n "${cur_host}" && "${line}" =~ ${re_passfree} ]]; then
       host_pass_b64["${cur_host}"]="${BASH_REMATCH[1]}"
     fi
   done <<< "${vault_text}"
@@ -460,7 +460,7 @@ cmd_ssh_copy() {
       local host="${group_hosts[i]}"
       local password_b64="${host_pass_b64[${host}]}"
       if [[ -z "${password_b64}" ]]; then
-        logger error "secrets.yml 中缺少主机 ${host} 的 sudopass"
+        logger error "secrets.yml 中缺少主机 ${host} 的 passfree"
         failed=1
         continue
       fi

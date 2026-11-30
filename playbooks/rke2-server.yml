@@ -2,7 +2,7 @@
 - name: 部署 rke2-server 服务
   hosts: rke2_server
   vars_files:
-    - "{{ env_dir }}/secrets.yml"
+    - "{{ env_dir }}/secretsRoot.yml"
     - "{{ env_dir }}/site.yml"
   any_errors_fatal: true
   become: yes
