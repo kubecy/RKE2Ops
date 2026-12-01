@@ -174,6 +174,7 @@ verify_checksums() {
   done
   return "${failed}"
 }
+
 usage() {
   echo -e "\033[33mUsage:\033[0m ./rke2ctl <command> [args]"
   cat <<'EOF'
@@ -181,9 +182,9 @@ usage() {
   ./rke2ctl help                                             显示本帮助
   ./rke2ctl bash-completion                                  启用 tab 补全
   ./rke2ctl list                                             列出全部环境 (sample 除外)
-  ./rke2ctl new   <环境名>                                   创建新部署环境, 自动加密 secrets 并建 packages_rke2 目录
+  ./rke2ctl new   <环境名>                                   创建新部署环境, 自动加密 secrets.yml 与 secretsRoot.yml 并建 packages_rke2 目录
   ./rke2ctl del   <环境名>                                   删除部署环境 (inventory/ 与 packages_rke2/ 下同名目录)
-  ./rke2ctl setup <环境名> ssh-copy                          发 SSH 公钥 
+  ./rke2ctl setup <环境名> ssh-copy                          发 SSH 公钥
   ./rke2ctl setup <环境名> <|rke2-server|rke2-agent|all>     部署 k8s-master、k8s-worker, all 为先部署 rke2-server 再部署 rke2-agent
   ./rke2ctl download <环境名>                                离线下载 RKE2 安装包至 packages_rke2/<环境名>/<版本>/<架构>
   ./rke2ctl push <环境名> [registry]                         离线镜像一键导入私有仓库
@@ -238,32 +239,71 @@ cmd_new() {
   cp -r "${INVENTORY_DIR}/sample" "${env_dir}" || { logger error "复制模板失败"; exit 1; }
   logger info "已创建环境 ${env_name}: ${env_dir}"
 
-  logger info "正在加密 ${env_dir}/secrets.yml (请输入两遍 vault 密码)"
-  if ! ansible-vault encrypt "${env_dir}/secrets.yml"; then
-    logger error "secrets.yml 加密失败, 回滚删除环境 ${env_name}"
-    logger error "如需保留可手动补加密: ansible-vault encrypt ${env_dir}/secrets.yml"
+  # 需要同时加密的 secrets 文件 (secrets.yml: 普通用户/免密 sudo; secretsRoot.yml: 各主机 root 密码)
+  local -a vault_candidates=(secrets.yml secretsRoot.yml)
+  local -a encrypt_paths=()
+  local f
+  for f in "${vault_candidates[@]}"; do
+    if [[ -f "${env_dir}/${f}" ]]; then
+      encrypt_paths+=("${env_dir}/${f}")
+    else
+      logger warn "模板中未找到 ${f}, 跳过加密 (如需请手动创建并加密)"
+    fi
+  done
+  if [[ ${#encrypt_paths[@]} -eq 0 ]]; then
+    logger error "模板中未找到任何可加密的 secrets 文件, 回滚删除环境 ${env_name}"
     rm -rf "${env_dir}"
     exit 1
   fi
-  logger info "secrets.yml 加密成功"
+
+  logger info "正在加密 ${#encrypt_paths[@]} 个 secrets 文件 ($(basename -a "${encrypt_paths[@]}" | tr '\n' ' ')), 输入 vault 密码"
+  if ! ansible-vault encrypt "${encrypt_paths[@]}"; then
+    logger error "secrets 文件加密失败, 回滚删除环境 ${env_name}"
+    logger error "如需保留可手动补加密: ansible-vault encrypt ${encrypt_paths[*]}"
+    rm -rf "${env_dir}"
+    exit 1
+  fi
+  logger info "secrets 文件加密成功: $(basename -a "${encrypt_paths[@]}" | tr '\n' ' ')"
 
   local packages_dir="${REPO_ROOT}/packages_rke2/${env_name}"
   mkdir -p "${packages_dir}" || { logger error "创建目录失败: ${packages_dir}"; exit 1; }
   logger info "已创建离线包目录: ${packages_dir}"
 
-  cat <<EOF
-============================================================
-环境 ${env_name} 创建完成, 后续步骤:
+  # 后续步骤输出 (动态对齐: 命令列宽取最长项)
+  local -a steps_cmd=(
+    "rke2ctl download ${env_name}"
+    "vim ${env_dir}/hosts"
+    "vim ${env_dir}/site.yml"
+    "ansible-vault edit ${env_dir}/secrets.yml"
+    "ansible-vault edit ${env_dir}/secretsRoot.yml"
+    "rke2ctl setup ${env_name} ssh-copy"
+    "rke2ctl setup ${env_name} rke2-server"
+    "rke2ctl setup ${env_name} rke2-agent"
+    "rke2ctl setup ${env_name} all"
+  )
+  local -a steps_desc=(
+    "下载 RKE2 离线包"
+    "配置主机清单"
+    "修改环境变量"
+    "填入普通用户密码免密 (base64)"
+    "填入各主机 root 密码 (base64)"
+    "自动分发 SSH 公钥"
+    "部署 master"
+    "部署 worker"
+    "部署 master 和 worker"
+  )
+  local w=0 s i
+  for s in "${steps_cmd[@]}"; do
+    (( ${#s} > w )) && w=${#s}
+  done
 
-  1. ./rke2ctl download ${env_name}             下载 RKE2 离线包
-  2. vim ${env_dir}/hosts                       配置主机清单
-  3. vim ${env_dir}/site.yml                    修改环境变量
-  4. ansible-vault edit ${env_dir}/secrets.yml  填入各主机 sudo 密码(base64)
-  5. ./rke2ctl setup ${env_name} ssh-copy       自动分发 SSH 公钥
-  6. ./rke2ctl setup ${env_name} rke2-server    部署 k8s-master
-  7. ./rke2ctl setup ${env_name} rke2-agent     部署 k8s-work
-============================================================
-EOF
+  echo "=================================================================================================================="
+  echo "环境 ${env_name} 创建完成, 后续步骤:"
+  echo
+  for i in "${!steps_cmd[@]}"; do
+    printf '%d. %-*s   %s\n' "$((i + 1))" "${w}" "${steps_cmd[i]}" "${steps_desc[i]}"
+  done
+  echo "=================================================================================================================="
 }
 
 cmd_del() {
@@ -336,7 +376,7 @@ cmd_setup() {
   fi
 
   [[ -f "${env_dir}/secrets.yml" ]] || {
-    logger error "缺少 ${env_dir}/secrets.yml, 请先加密并填入 sudo 密码"
+    logger error "缺少 ${env_dir}/secrets.yml, 请先加密并填入 su 密码"
     exit 1
   }
 
