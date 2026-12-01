@@ -1,0 +1,6 @@
+---
+- name: 部署节点 ulimit 资源限制配置
+  copy:
+    src: 93-k8s-rke2-ulimits.conf 
+    dest: /etc/security/limits.d/93-k8s-rke2-ulimits.conf
+    mode: '0644'

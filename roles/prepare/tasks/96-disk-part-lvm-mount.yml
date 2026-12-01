@@ -1,0 +1,111 @@
+---
+- name: "磁盘分区与挂载 (global.partition: yes 时生效)"
+  block:
+    - name: 安装文件系统与 LVM 工具 (xfsprogs, lvm2)
+      package:
+        name:
+          - xfsprogs
+          - lvm2
+        state: present
+
+    - name: 组装磁盘挂载配置
+      set_fact:
+        disk_mount_configs: "{{ disk_mount_configs | default([]) + [item] }}"
+      loop:
+        - device: "/dev/{{ global.partition.etcd_dir_disk | default('') }}"
+          mount: "{{ global.etcd_data_dir }}"
+          vg: vg_etcd
+          lv: lv_etcd
+          server_only: true                     ## etcd 仅 rke2-server (master) 节点挂载
+        - device: "/dev/{{ global.partition.containerd_data_dir_disk | default('none') }}"
+          mount: "{{ global.containerd_data_dir }}"
+          vg: vg_containerd
+          lv: lv_containerd
+          server_only: false
+        - device: "/dev/{{ global.partition.kubelet_dir_disk | default('none') }}"
+          mount: "{{ global.kubelet_dir }}"
+          vg: vg_kubelet
+          lv: lv_kubelet
+
+      when:
+        - item.device not in ['/dev/']
+        - item.device != '/dev/none'
+        - not (item.server_only | default(false) and 'rke2_server' not in group_names)
+      loop_control:
+        label: "{{ item.device }}"
+
+    - name: 检测并校验定义挂载盘是否存在
+      shell: |
+        if [ ! -e {{ item.device | quote }} ]; then
+          printf ' 主机未检测到磁盘, 检查硬件或在 site.yml 中修改 global.partition.{rke2_data_dir_disk,kubelet_dir_disk,etcd_dir_disk}' {{ inventory_hostname | quote }} {{ item.device | quote }}
+          exit 1
+        fi
+      loop: "{{ disk_mount_configs }}"
+      changed_when: false
+      loop_control:
+        label: "{{ item.device }}"
+
+    - name: 检测磁盘是否挂载
+      shell: |
+        result=$(lsblk -rno FSTYPE,MOUNTPOINT {{ item.device | quote }} | sed '/^[[:space:]]*$/d')
+        if [ -n "${result}" ]; then
+          printf '主机磁盘挂载已使用, 拒绝格式化, 先卸载并确认无业务数据后重试' {{ inventory_hostname | quote }} {{ item.device | quote }} "${result}"
+          exit 1
+        fi
+      loop: "{{ disk_mount_configs }}"
+      changed_when: false
+      loop_control:
+        label: "{{ item.device }}"
+
+    - name: 创建挂载点目录
+      file:
+        path: "{{ item.mount }}"
+        state: directory
+        mode: '0755'
+      loop: "{{ disk_mount_configs }}"
+      loop_control:
+        label: "{{ item.mount }}"
+
+    - name: 创建物理卷与卷组 (LVM, 整盘直接使用)
+      lvg:
+        vg: "{{ item.vg }}"
+        pvs: "{{ item.device }}"
+      loop: "{{ disk_mount_configs }}"
+      loop_control:
+        label: "{{ item.device }}"
+
+    - name: 创建逻辑卷
+      lvol:
+        vg: "{{ item.vg }}"
+        lv: "{{ item.lv }}"
+        size: 100%FREE
+      loop: "{{ disk_mount_configs }}"
+      loop_control:
+        label: "{{ item.device }}"
+
+    - name: 格式化逻辑卷为 {{ global.partition.format_type | default('xfs') }}
+      filesystem:
+        fstype: "{{ global.partition.format_type | default('xfs') }}"
+        dev: "/dev/{{ item.vg }}/{{ item.lv }}"
+      loop: "{{ disk_mount_configs }}"
+      loop_control:
+        label: "{{ item.device }}"
+
+    - name: 获取逻辑卷 UUID
+      shell: "blkid -s UUID -o value /dev/{{ item.vg }}/{{ item.lv }}"
+      register: disk_part_uuid
+      loop: "{{ disk_mount_configs }}"
+      loop_control:
+        label: "{{ item.device }}"
+
+    - name: 挂载到目标目录并写入 fstab
+      mount:
+        path: "{{ item.item.mount }}"
+        src: "UUID={{ item.stdout }}"
+        fstype: "{{ global.partition.format_type | default('xfs') }}"
+        state: mounted
+        backup: yes
+      loop: "{{ disk_part_uuid.results }}"
+      loop_control:
+        label: "{{ item.item.device }}"
+  when: global.partition.enabled | default("no") | bool

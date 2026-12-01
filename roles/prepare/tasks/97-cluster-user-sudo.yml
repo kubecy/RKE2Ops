@@ -1,0 +1,45 @@
+---
+- name: 创建 {{ global.k8s_user.group }} 组
+  group:
+    name: "{{ global.k8s_user.group }}"
+    gid: "{{ global.k8s_user.gid }}"
+    state: present
+
+- name: 创建 {{ global.k8s_user.user }} 用户, 管理 K8S 集群专用用户
+  user:
+    name: "{{ global.k8s_user.user }}"
+    uid: "{{ global.k8s_user.uid }}"
+    group: "{{ global.k8s_user.group }}"
+    state: present
+    shell: /bin/bash
+    home: /home/{{ global.k8s_user.user }}
+    password: "{{ global.k8s_user.password | password_hash('sha512') }}"
+
+- name: 创建 RKE2 程序, 工作, 数据目录
+  file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+  with_items:
+    - "{{ global.software_dir }}"
+    - "{{ global.rke2_worker_dir }}"
+    - "{{ global.rke2_data_dir }}"
+
+- name: 为 {{ global.k8s_user.user }} 用户配置 sudo 免密（NOPASSWD）
+  lineinfile:
+    path: /etc/sudoers.d/{{ global.k8s_user.user }}
+    line: "{{ global.k8s_user.user }}   ALL=(ALL)   NOPASSWD: ALL"
+    create: yes
+    owner: root
+    group: root
+    mode: "0440"
+    validate: "visudo -cf %s"
+
+- name: 配置 sudo secure_path 追加 RKE2 bin 目录
+  lineinfile:
+    path: /etc/sudoers.d/{{ global.k8s_user.user }}
+    line: "Defaults   secure_path = /sbin:/bin:/usr/sbin:/usr/bin:{{ global.rke2_data_dir }}/bin"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: "visudo -cf %s"

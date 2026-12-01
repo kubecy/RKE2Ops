@@ -1,0 +1,27 @@
+---
+- name: 检查 /etc/fstab 是否存在
+  stat:
+    path: "/etc/fstab"
+    get_attributes: false
+    get_checksum: false
+    get_mime: false
+  register: fstab_file
+
+- name: 移除 fstab 交换分区条目
+  ansible.posix.mount:
+    name: "{{ item }}"
+    fstype: swap
+    state: absent
+  loop:
+    - swap
+    - none
+  when: fstab_file.stat.exists
+
+- name: 停止并屏蔽 swap.target，禁止开机挂载交换分区
+  systemd_service:
+    name: swap.target
+    masked: true
+    state: stopped
+
+- name: 关闭交换分区
+  command: /sbin/swapoff -a

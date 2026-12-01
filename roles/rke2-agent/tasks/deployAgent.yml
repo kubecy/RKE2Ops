@@ -1,6 +1,8 @@
 ---
 - name: 配置 RKE2 AGENT 配置文件
-  template: src=91-k8s-rke2-agent-config.yml.j2 dest={{ global.rke2_worker_dir }}/config.yaml
+  template:
+    src: 91-rke2-agent-config.yml.j2
+    dest: "{{ global.rke2_worker_dir }}/config.yaml"
 
 - name: 部署 RKE2 AGENT 程序
   shell: INSTALL_RKE2_TYPE=agent INSTALL_RKE2_VERSION={{ rke2_version }} INSTALL_RKE2_ARTIFACT_PATH={{ global.software_dir }} sh {{ global.software_dir }}/install.sh

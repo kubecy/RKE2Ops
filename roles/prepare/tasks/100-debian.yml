@@ -17,7 +17,7 @@
     state: absent
   ignore_errors: true
 
-- name: 安装 ubuntu、debian 基础软件
+- name: 安装 debian 系 (ubuntu) 基础软件
   package: 
     name:
       - bash-completion     # bash命令补全工具，需要重新登录服务器生效
@@ -62,8 +62,8 @@
   - "/var/log/journal"
 
 - name: 优化设置 journal 日志
-  template: 
-    src: 92-k8s-journald.conf.j2 
+  copy: 
+    src: 92-k8s-rke2-journald.conf
     dest: /etc/systemd/journald.conf.d/92-k8s-journald.conf
 
 - name: 重启 journald 服务

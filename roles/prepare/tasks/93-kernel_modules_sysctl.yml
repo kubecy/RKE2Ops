@@ -1,0 +1,79 @@
+---
+- name: 加载内核模块
+  modprobe:
+    name: "{{ item }}"
+    state: present
+  loop:
+    - br_netfilter
+    - dm_snapshot
+    - dm_thin_pool
+    - ip_vs
+    - ip_vs_rr
+    - ip_vs_wrr
+    - ip_vs_sh
+    - nf_conntrack
+  ignore_errors: true
+
+- name: 尝试加载 nf_conntrack_ipv4
+  shell: 'modprobe nf_conntrack_ipv4 || echo "NoFound"'
+  register: NF_CONNTRACK_IPV4
+  changed_when: false
+
+- name: 启用 systemd-modules-load 服务
+  service:
+    name: systemd-modules-load
+    enabled: true
+
+- name: 部署开机自动加载内核模块配置
+  template:
+    src: 91-k8s-rke2-modules.conf.j2 
+    dest: /etc/modules-load.d/91-k8s-rke2-modules.conf
+    mode: '0644'
+
+- name: 部署 RKE2 内核 sysctl 参数文件
+  copy:
+    src: 91-k8s-rke2-sysctl.conf
+    dest: /etc/sysctl.d/91-k8s-rke2-sysctl.conf
+    mode: '0644'
+
+- name: 查看是否需要设置 fs.may_detach_mounts
+  stat:
+    path: /proc/sys/fs/may_detach_mounts
+    get_attributes: no
+    get_checksum: no
+    get_mime: no
+  register: fs_may_detach_mounts
+  ignore_errors: true
+
+- name: 当需要时，设置 fs.may_detach_mounts 为 1
+  sysctl:
+    sysctl_file: "/etc/sysctl.d/91-k8s-rke2-sysctl.conf"
+    name: fs.may_detach_mounts
+    value: 1
+    state: present
+    reload: yes
+  when: fs_may_detach_mounts.stat.exists|bool
+
+- name: 查看是否需要设置 net.ipv4.tcp_tw_recycle
+  stat:
+    path: /proc/sys/net/ipv4/tcp_tw_recycle
+  register: tcp_tw_recycle
+  ignore_errors: true
+
+- name: 设置tcp_tw_recycle
+  sysctl:
+    sysctl_file: "/etc/sysctl.d/91-k8s-rke2-sysctl.conf"
+    name: net.ipv4.tcp_tw_recycle
+    value: 0
+    state: present
+    reload: yes
+  when: tcp_tw_recycle.stat.exists|bool
+
+- name: 重载 sysctl 配置
+  shell: "source /etc/profile; sysctl -p /etc/sysctl.d/91-k8s-rke2-sysctl.conf"
+  ignore_errors: true
+
+- name: 把SCTP列入内核模块黑名单
+  copy:
+    src: 96-k8s-rke2-sctp.conf
+    dest: /etc/modprobe.d/96-k8s-rke2-sctp.conf

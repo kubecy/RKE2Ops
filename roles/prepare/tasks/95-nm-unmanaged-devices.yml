@@ -1,0 +1,25 @@
+- name: 判断是否使用 NetworkManager 服务
+  service_facts:
+
+- name: 确保 NetworkManager conf.d 目录存在
+  file:
+    path: /etc/NetworkManager/conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when:
+    - "'NetworkManager.service' in ansible_facts.services"
+    - "ansible_facts.services['NetworkManager.service'].state == 'running'"
+
+- name: 配置 NetworkManager 忽略 CNI 相关网络接口 cilium、calico、flannel、canal
+  copy:
+    src: 94-k8s-rke2-cni-devices.conf 
+    dest: /etc/NetworkManager/conf.d/94-k8s-rke2-cni-devices.conf
+    owner: root
+    group: root
+    mode: "0644"
+  when:
+    - "'NetworkManager.service' in ansible_facts.services"
+    - "ansible_facts.services['NetworkManager.service'].state == 'running'"
+  notify: Preinstall | reload NetworkManager

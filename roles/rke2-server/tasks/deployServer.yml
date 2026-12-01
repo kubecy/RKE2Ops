@@ -15,7 +15,9 @@
     create_home: no
 
 - name: 配置 RKE2 SERVER 配置文件
-  template: src=91-k8s-rke2-server-config.yml.j2 dest={{ global.rke2_worker_dir }}/config.yaml
+  template:
+    src: 91-rke2-server-config.yml.j2
+    dest: "{{ global.rke2_worker_dir }}/config.yaml"
 
 - name: 部署 RKE2 SERVER 程序
   shell: INSTALL_RKE2_TYPE=server INSTALL_RKE2_VERSION={{ rke2_version }} INSTALL_RKE2_ARTIFACT_PATH={{ global.software_dir }} sh {{ global.software_dir }}/install.sh
@@ -58,8 +60,8 @@
 
 - name: 部署 kube-vip 控制面 HA 清单
   template:
-    src: 92-kube-vip.yaml.j2
-    dest: "{{ global.rke2_data_dir }}/server/manifests/92-kube-vip.yaml"
+    src: 92-rke2-kube-vip.yaml.j2
+    dest: "{{ global.rke2_data_dir }}/server/manifests/92-rke2-kube-vip.yaml"
   when: rke2_server.kube_vip.enabled | default("no") | bool
 
 - name: 启动 RKE2 SERVER 初始化节点【首个 MASTER】

@@ -38,7 +38,7 @@
     state: absent
   ignore_errors: true
 
-- name: 安装 RHEL系（CentOS Rocky openEuler）基础软件包
+- name: 安装 RHEL 系（CentOS Rocky openEuler）基础软件包
   package:
     name:
       - bash-completion     # bash命令补全工具，需要重新登录服务器生效

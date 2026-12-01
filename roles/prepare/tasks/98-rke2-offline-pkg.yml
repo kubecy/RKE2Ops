@@ -1,0 +1,46 @@
+---
+- name: 配置 RKE2 私有镜像仓库
+  template:
+    src: 92-k8s-rke2-registries.yml.j2
+    dest: "{{ global.rke2_worker_dir }}/registries.yaml"
+
+- name: 写入私有镜像仓库域名解析 ({{ global.docker_repo.host }} -> {{ global.docker_repo.host_ip }})
+  lineinfile:
+    path: /etc/hosts
+    regexp: "^{{ global.docker_repo.host_ip }} +{{ global.docker_repo.host }}$"
+    line: "{{ global.docker_repo.host_ip }} {{ global.docker_repo.host }}"
+    create: yes
+  when: global.docker_repo.host_ip | default('') | length > 0
+
+- name: 配置 crictl 的连接配置文件
+  copy: 
+    src: 95-k8s-rke2-crictl.yml
+    dest: /etc/crictl.yaml
+
+- name: 计算 RKE2 二进制架构后缀 (amd -> amd64, arm -> arm64)
+  set_fact:
+    rke2_arch_suffix: "{{ 'amd64' if (arch | lower) == 'amd' else ('arm64' if (arch | lower) == 'arm' else (arch | lower)) }}"
+
+- name: 校验离线包目录包含 {{ rke2_arch_suffix }} 架构的二进制包
+  stat:
+    path: "{{ global.ansible_dir }}/{{ global.pkg_rke2 }}/{{ env_dir | basename }}/{{ rke2_version }}/{{ rke2_arch_suffix }}/rke2.linux-{{ rke2_arch_suffix }}.tar.gz"
+  register: rke2_arch_pkg
+  delegate_to: localhost
+  become: false
+  run_once: true
+
+- name: 缺少对应架构的 RKE2 离线包
+  fail:
+    msg: "缺少 {{ global.pkg_rke2 }}/{{ env_dir | basename }}/{{ rke2_version }}/{{ rke2_arch_suffix }}/ 下 {{ arch }} 架构的 rke2.linux-{{ rke2_arch_suffix }}.tar.gz, 请先执行 ./rke2ctl download {{ env_dir | basename }}"
+  when: not rke2_arch_pkg.stat.exists
+
+- name: 同步 RKE2 安装脚本, 二进制包, 镜像清单文件, 校验文件
+  copy:
+    src: "{{ global.ansible_dir }}/{{ global.pkg_rke2 }}/{{ env_dir | basename }}/{{ rke2_version }}/{{ rke2_arch_suffix }}/{{ item }}"
+    dest: "{{ global.software_dir }}/"
+    mode: preserve
+  with_items:
+    - install.sh
+    - rke2-images-all.linux-amd64.txt
+    - rke2.linux-amd64.tar.gz
+    - sha256sum-amd64.txt

@@ -1,8 +1,32 @@
 ---
-- import_tasks: common.yml
+- name: 检查 cgroupv2 环境
+  import_tasks: 91-check-cgroupv2-rke2.yml
 
-- import_tasks: debian.yml
+- name: 关闭 swap
+  import_tasks: 92-disable-swap.yml
+
+- name: 内核模块加载、sysctl 参数配置
+  import_tasks: 93-kernel_modules_sysctl.yml
+
+- name: 配置 ulimit 资源上限
+  import_tasks: 94-bootstrap-ulimits.yml
+
+- name: NetworkManager 排除 CNI 虚拟网卡
+  import_tasks: 95-nm-unmanaged-devices.yml
+
+- name: 磁盘 GPT 分区 + LVM 格式化挂载
+  import_tasks: 96-disk-part-lvm-mount.yml
+
+- name: 创建集群运维用户、用户组、sudo免密
+  import_tasks: 97-cluster-user-sudo.yml
+
+- name: RKE2 私有仓库、crictl、离线包校验与分发
+  import_tasks: 98-rke2-offline-pkg.yml
+
+- name: Debian 系初始化（Ubuntu）
+  import_tasks: 100-debian.yml
   when: ansible_distribution_file_variety in ["Debian"]
 
-- import_tasks: redhat.yml
+- name: RHEL 系初始化（openEuler Rocky Anolis Kylin）
+  import_tasks: 101-redhat.yml
   when: ansible_distribution_file_variety in ["RedHat"] or ansible_distribution in ["CentOS", "openEuler", "Rocky", "Kylin Linux Advanced Server", "Anolis OS"]
