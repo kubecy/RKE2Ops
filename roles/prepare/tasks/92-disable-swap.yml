@@ -17,7 +17,7 @@
     - none
   when: fstab_file.stat.exists
 
-- name: 停止并屏蔽 swap.target，禁止开机挂载交换分区
+- name: 停止 swap.target，禁止开机挂载交换分区
   systemd_service:
     name: swap.target
     masked: true

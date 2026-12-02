@@ -42,6 +42,7 @@ global:
 ##                                K8S MASTER                                 ##
 ##============================================================================= 
 rke2_server:
+  GatewayAPI_VERSION: "v1.4.1"                 ## Kubernetes Gateway API 版本;  Gateway API 版本一定要与cilium版本兼容, 否则cilium-operator和cilium-agent报错
   kube_vip:
     enabled: true                              ## kube-vip开关: true Or false
     kube_vip_version: "v1.2.3"                 ## 镜像版本 KVVERSION=$(curl -sL https://api.github.com/repos/kube-vip/kube-vip/releases | jq -r ".[0].name")
@@ -176,12 +177,11 @@ rke2_server:
     l7Proxy: true
     dnsProxy:
       enableTransparentMode: true           ## 启用透明模式, DNS 代理发出的查询流量会携带正确的 Pod 源 IP
-    gateway_api_version: v1.4.1             ## Kubernetes Gateway API 版本;  Gateway API 版本一定要与cilium版本兼容, 否则cilium-operator和cilium-agent报错
     gatewayAPI:                             ## 启用 Cilium 对网关 API 的支持, Cilium 必须使用 kubeProxyReplacement和l7Proxy
       enabled: true                         ## 如果开启, 将 rke2_server.ingress_controller 设置: none; 反之将 rke2_server.cilium.gatewayAPI.enabled 设置: false 
       externalTrafficPolicy: Cluster
       gatewayClass:
-        create: 'auto'                      ## 根据集群中是否存在gateway.networking.k8s.io/v1/GatewayClass来决定, 默认: 'auto', 其他可能的值是'true'和'false'
+        create: 'true'                      ## 根据集群中是否存在gateway.networking.k8s.io/v1/GatewayClass来决定, 默认: 'auto', 其他可能的值是'true'和'false'
       hostNetwork:                          ## 配置Envoy侦听器是否应在主机网络上公开, Cilium 1.16+ 起支持
         enabled: true
         nodes:

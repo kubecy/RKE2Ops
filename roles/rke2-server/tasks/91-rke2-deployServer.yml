@@ -39,6 +39,34 @@
     mode: '0755'
   when: rke2_server.kube_vip.enabled | default("no") | bool or rke2_server.kubeproxyreplacement | default(false) | bool
 
+- name: 获取 Gateway API CRD 源文件列表
+  set_fact:
+    gateway_crd_dir: "{{ role_path }}/files/gateway-api/{{ rke2_server.GatewayAPI_VERSION }}"
+    gateway_crd_files: >-
+      {{ query('fileglob', role_path ~ '/files/gateway-api/'
+         ~ rke2_server.GatewayAPI_VERSION ~ '/*.yaml') | sort }}
+  when: rke2_server.cilium.gatewayAPI.enabled | default(false) | bool
+
+- name: 校验 Gateway API CRD 源文件存在
+  assert:
+    that:
+      - gateway_crd_files | length > 0
+    fail_msg: "未找到 Gateway API CRD 文件: {{ gateway_crd_dir }}"
+  when: rke2_server.cilium.gatewayAPI.enabled | default(false) | bool
+
+- name: 部署 Gateway API CRDs 汇总清单到 RKE2 manifests
+  copy:
+    content: |
+      {% for f in gateway_crd_files %}
+      ---
+      {{ lookup('file', f) }}
+      {% endfor %}
+    dest: "{{ global.rke2_data_dir }}/server/manifests/91-rke2-gatewayAPI-crds.yaml"
+    owner: root
+    group: root
+    mode: '0644'
+  when: rke2_server.cilium.gatewayAPI.enabled | default(false) | bool
+
 - name: 部署 rke2-cilium HelmChartConfig 的清单文件
   template:
     src: 93-rke2-cilium-config.yaml.j2

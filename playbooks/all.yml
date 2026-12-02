@@ -6,7 +6,7 @@
     - "{{ env_dir }}/site.yml"
   any_errors_fatal: true
   become: yes
-  become_method: su
+  become_method: sudo
   vars:
     ansible_become_pass: "{{ servers[inventory_hostname].rootpass | b64decode }}"
   roles:
@@ -20,7 +20,7 @@
     - "{{ env_dir }}/site.yml"
   any_errors_fatal: true
   become: yes
-  become_method: su
+  become_method: sudo
   vars:
     ansible_become_pass: "{{ servers[inventory_hostname].rootpass | b64decode }}"
   roles:

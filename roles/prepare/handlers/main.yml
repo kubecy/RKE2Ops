@@ -1,2 +1,9 @@
 ---
 # handlers file for prepare
+- name: Preinstall | reload NetworkManager
+  ansible.builtin.service:
+    name: NetworkManager
+    state: reloaded
+  when:
+    - "'NetworkManager.service' in ansible_facts.services"
+    - ansible_facts.services['NetworkManager.service'].state == 'running'
