@@ -78,7 +78,7 @@ rke2_server:
   disable_cloud_controller: true            ## 禁用 rke2 默认云控制器管理器
   disable_kube_proxy: true                  ## 是否禁用 kube-proxy, 默认是：false; 如果需要禁用则修改为：true
 
-  ingress_controller: "traefik"             ## 部署 Ingress Controller, 参数: none, ingress-nginx、traefik; 从 RKE2 v1.36 开始, Traefik 默认部署
+  ingress_controller: "none"             ## 部署 Ingress Controller, 参数: none, ingress-nginx、traefik; 从 RKE2 v1.36 开始, Traefik 默认部署
 
   traefik:                                  ## HelmChartConfig 配置 Traefik 清单
     deployment:
@@ -136,7 +136,7 @@ rke2_server:
 
   cilium:                                   ## HelmChartConfig 配置 Cilium 清单
     cluster:
-      name: "mobilecloud-k8s-01"            ## 群集的名称。仅需要群集网格和与SPIRE的相互身份验证
+      name: "cq-kubecy-k99"                 ## 群集的名称。仅需要群集网格和与SPIRE的相互身份验证
       id: 1                                 ## 集群的唯一ID。在所有连接的设备中必须是唯一的
     routingMode: "tunnel"                   ## native Or tunnel 
     ipv4NativeRoutingCIDR: "{{ rke2_server.cluster_cidr }}"
@@ -178,7 +178,7 @@ rke2_server:
       enableTransparentMode: true           ## 启用透明模式, DNS 代理发出的查询流量会携带正确的 Pod 源 IP
     gateway_api_version: v1.4.1             ## Kubernetes Gateway API 版本;  Gateway API 版本一定要与cilium版本兼容, 否则cilium-operator和cilium-agent报错
     gatewayAPI:                             ## 启用 Cilium 对网关 API 的支持, Cilium 必须使用 kubeProxyReplacement和l7Proxy
-      enabled: false  
+      enabled: true                         ## 如果开启, 将 rke2_server.ingress_controller 设置: none; 反之将 rke2_server.cilium.gatewayAPI.enabled 设置: false 
       externalTrafficPolicy: Cluster
       gatewayClass:
         create: 'auto'                      ## 根据集群中是否存在gateway.networking.k8s.io/v1/GatewayClass来决定, 默认: 'auto', 其他可能的值是'true'和'false'
