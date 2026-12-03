@@ -1,6 +1,6 @@
 # Rke2Ops
 <!-- Logo -->
-<img src="https://github.com/kubecy/Rke2Ops/blob/main/pics/Rke2Ops.png?raw=true" width="220px" alt="Rke2Ops logo"/>
+<img src="https://github.com/kubecy/Rke2Ops/blob/main/pics/RKE2OpsK8S.png?raw=true" width="220px" alt="Rke2Ops logo"/>
 <!-- Rke2Ops 完整版徽章 -->
 <a href="#"><img src="https://img.shields.io/badge/Project-Rke2Ops-326ce5?logo=kubernetes&logoColor=white" /></a>
 <a href="#"><img src="https://img.shields.io/badge/Platform-Kubernetes-326ce5?logo=kubernetes&logoColor=white" /></a>
