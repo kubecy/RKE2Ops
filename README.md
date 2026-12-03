@@ -1,33 +1,33 @@
 # RKE2Ops
 <!-- Logo -->
-<img src="https://github.com/kubecy/Rke2Ops/blob/main/pics/RKE2OpsK8S.png?raw=true" width="220px" alt="Rke2Ops logo"/>
-<!-- Rke2Ops 完整版徽章 -->
-<a href="#"><img src="https://img.shields.io/badge/Project-Rke2Ops-326ce5?logo=kubernetes&logoColor=white" /></a>
+<img src="https://github.com/kubecy/RKE2Ops/blob/main/pics/RKE2OpsK8S.png?raw=true" width="220px" alt="RKE2Ops logo"/>
+<!-- RKE2Ops 完整版徽章 -->
+<a href="#"><img src="https://img.shields.io/badge/Project-RKE2Ops-326ce5?logo=kubernetes&logoColor=white" /></a>
 <a href="#"><img src="https://img.shields.io/badge/Platform-Kubernetes-326ce5?logo=kubernetes&logoColor=white" /></a>
 <a href="#"><img src="https://img.shields.io/badge/Support‑OS-RedHat%7CRocky%7COpenEuler%7CKylin%7CDebian%7CUbuntu-yellow" /></a>
 
-Rke2Ops 是一款面向 RKE2 多环境、多版本自动化部署运维工具。内置 kube‑vip 一体化方案，零外部负载均衡依赖，一键构建稳定可靠的 Kubernetes 控制平面高可用集群，大幅简化裸金属、离线机房 Kubernetes 高可用落地流程。
-<img src="https://github.com/kubecy/Rke2Ops/blob/main/pics/kube-vip-RKE2.png">
+RKE2Ops 是一款面向 RKE2 多环境、多版本自动化部署运维工具。内置 kube‑vip 一体化方案，零外部负载均衡依赖，一键构建稳定可靠的 Kubernetes 控制平面高可用集群，大幅简化裸金属、离线机房 Kubernetes 高可用落地流程。
+<img src="https://github.com/kubecy/RKE2Ops/blob/main/pics/kube-vip-RKE2.png">
 
 ---
 # 快速开始
 ``` bash
-admin@Ubuntu-Desktop:~$ git clone https://github.com/kubecy/Rke2Ops.git
-admin@Ubuntu-Desktop:~$ cd Rke2Ops/
+admin@Ubuntu-Desktop:~$ git clone https://github.com/kubecy/RKE2Ops.git
+admin@Ubuntu-Desktop:~$ cd RKE2Ops/
 
 # 配置 rke2ctl Tab 功能 
-admin@Ubuntu-Desktop:~/Rke2Ops$ ./rke2ctl bash-completion
+admin@Ubuntu-Desktop:~/RKE2Ops$ ./rke2ctl bash-completion
 
 # 创建部署环境
-admin@Ubuntu-Desktop:~/Rke2Ops$ ./rke2ctl new cq-moone
-2026-08-17 12:34:59 [rke2ctl:220] INFO  已创建环境 cq-moone: /home/admin/Rke2Ops/inventory/cq-moone
-2026-08-17 12:34:59 [rke2ctl:222] INFO  正在加密 /home/admin/Rke2Ops/inventory/cq-moone/secrets.yml (请输入两遍 vault 密码)
+admin@Ubuntu-Desktop:~/RKE2Ops$ ./rke2ctl new cq-moone
+2026-08-17 12:34:59 [rke2ctl:220] INFO  已创建环境 cq-moone: /home/admin/RKE2Ops/inventory/cq-moone
+2026-08-17 12:34:59 [rke2ctl:222] INFO  正在加密 /home/admin/RKE2Ops/inventory/cq-moone/secrets.yml (请输入两遍 vault 密码)
 New Vault password:             # 输入secrets.yml文件解密密码
 Confirm New Vault password:     # 确定secrets.yml文件解密密码
 Encryption successful
 
 # 目录结构
-Rke2Ops/
+RKE2Ops/
 ├── rke2ctl                     # 总控脚本: 环境, 下载, 推送, 部署, 补全
 ├── playbooks/
 │   ├── all.yml                 # 一键部署 master + worker (一次输入 vault 密码)
@@ -54,22 +54,22 @@ Rke2Ops/
                                      └── kube-vip-image-v1.2.3.tar.gz           # kube-vip 镜像包
 
 # 修改需要下载的 rke2 版本
-admin@Ubuntu-Desktop:~/Rke2Ops$ vim inventory/cq-moone/site.yml
+admin@Ubuntu-Desktop:~/RKE2Ops$ vim inventory/cq-moone/site.yml
 
 # 下载 rke2 离线镜像包
-admin@Ubuntu-Desktop:~/Rke2Ops$ ./rke2ctl download cq-moone
+admin@Ubuntu-Desktop:~/RKE2Ops$ ./rke2ctl download cq-moone
 
 # 打包拷贝离线环境
-admin@Ubuntu-Desktop:~/Rke2Ops$ tar -zcvf Rke2Ops.tar.gz ../Rke2Ops
+admin@Ubuntu-Desktop:~/RKE2Ops$ tar -zcvf RKE2Ops.tar.gz ../RKE2Ops
 ```
 
 # 配置
 ``` bash
 # 上传镜像至 harbor 镜像仓库
-admin@Ubuntu-Desktop:~/Rke2Ops$ ./rke2ctl push cq-moone
+admin@Ubuntu-Desktop:~/RKE2Ops$ ./rke2ctl push cq-moone
 
 # 修改 hosts 
-admin@Ubuntu-Desktop:~/Rke2Ops$ vim inventory/cq-moone/hosts
+admin@Ubuntu-Desktop:~/RKE2Ops$ vim inventory/cq-moone/hosts
 [rke2_server]
 cq-moone-master1 ansible_host=192.168.1.61 init_master=true
 cq-moone-master2 ansible_host=192.168.1.62
@@ -83,7 +83,7 @@ cq-moone-worker4 ansible_host=192.168.1.74
 cq-moone-worker5 ansible_host=192.168.1.75
 
 # 配置密码
-admin@Ubuntu-Desktop:~/Rke2Ops$ ansible-vault edit inventory/cq-moone/secrets.yml
+admin@Ubuntu-Desktop:~/RKE2Ops$ ansible-vault edit inventory/cq-moone/secrets.yml
 ---
 servers:
   cq-moone-master1:
@@ -107,17 +107,18 @@ servers:
 
 # 部署
 ``` bash
+
 # 分发公钥
-admin@Ubuntu-Desktop:~/Rke2Ops$ ./rke2ctl setup cq-moone ssh-copy
+admin@Ubuntu-Desktop:~/RKE2Ops$ ./rke2ctl setup cq-moone ssh-copy
 
 # 部署 rke2-server
-admin@Ubuntu-Desktop:~/Rke2Ops$ ./rke2ctl setup cq-moone rke2-server
+admin@Ubuntu-Desktop:~/RKE2Ops$ ./rke2ctl setup cq-moone rke2-server
 
 # 部署rke2-agent
-admin@Ubuntu-Desktop:~/Rke2Ops$ ./rke2ctl setup cq-moone rke2-agent
+admin@Ubuntu-Desktop:~/RKE2Ops$ ./rke2ctl setup cq-moone rke2-agent
 
 # 一键部署
-admin@Ubuntu-Desktop:~/Rke2Ops$ ./rke2ctl setup cq-moone all
+admin@Ubuntu-Desktop:~/RKE2Ops$ ./rke2ctl setup cq-moone all
 ```
 
 # 常见问题
