@@ -87,22 +87,22 @@ admin@Ubuntu-Desktop:~/Rke2Ops$ ansible-vault edit inventory/cq-moone/secrets.ym
 ---
 servers:
   cq-moone-master1:
-    sudopass: "MXFhekBXU1gxMjNAIQo==="
+    rootpass: "MXFhekBXU1gxMjNAIQo==="
   cq-moone-master2:
-    sudopass: "MXFhekBXU1gxMjNAIQo==="
+    rootpass: "MXFhekBXU1gxMjNAIQo==="
   cq-moone-master3:
-    sudopass: "MXFhekBXU1gxMjNAIQo==="
+    rootpass: "MXFhekBXU1gxMjNAIQo==="
 
   cq-moone-worker1:
-    sudopass: "MXFhekBXU1gxMjNAIQo==="
+    rootpass: "MXFhekBXU1gxMjNAIQo==="
   cq-moone-worker2:
-    sudopass: "MXFhekBXU1gxMjNAIQo==="
+    rootpass: "MXFhekBXU1gxMjNAIQo==="
   cq-moone-worker3:
-    sudopass: "MXFhekBXU1gxMjNAIQo==="
+    rootpass: "MXFhekBXU1gxMjNAIQo==="
   cq-moone-worker4:
-    sudopass: "MXFhekBXU1gxMjNAIQo==="
+    rootpass: "MXFhekBXU1gxMjNAIQo==="
   cq-moone-worker5:
-    sudopass: "MXFhekBXU1gxMjNAIQo==="
+    rootpass: "MXFhekBXU1gxMjNAIQo==="
 ```
 
 # 部署
