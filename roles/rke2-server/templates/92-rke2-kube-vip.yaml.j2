@@ -44,11 +44,13 @@ subjects:
 - kind: ServiceAccount
   name: kube-vip
   namespace: kube-system
-
 ---
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
+  labels:
+    app.kubernetes.io/name: kube-vip-ds
+    app.kubernetes.io/version: v1.3.2
   name: kube-vip-ds
   namespace: kube-system
 spec:
@@ -59,56 +61,94 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: kube-vip-ds
+        app.kubernetes.io/version: v1.3.2
     spec:
-      nodeSelector:
-        node-role.kubernetes.io/control-plane: "true"
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: node-role.kubernetes.io/master
+                operator: Exists
+            - matchExpressions:
+              - key: node-role.kubernetes.io/control-plane
+                operator: Exists
+      containers:
+      - args:
+        - manager
+        env:
+        - name: vip_arp
+          value: "true"
+        - name: vip_nodename
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
+        - name: address
+          value: "{{ rke2_server.kube_vip.virtual_ip }}"
+        - name: port
+          value: "6443"
+        - name: vip_interface
+          value: "{{ rke2_server.kube_vip.kube_vip_interface }}"
+        - name: vip_subnet
+          value: "32"
+        - name: vip_loglevel
+          value: "4"
+        - name: vip_logformat
+          value: json
+        - name: dns_mode
+          value: first
+        - name: dhcp_mode
+          value: ipv4
+        - name: cp_enable
+          value: "true"
+        - name: cp_namespace
+          value: kube-system
+        - name: vip_leaderelection
+          value: "true"
+        - name: vip_leasename
+          value: plndr-cp-lock
+        - name: vip_leaseduration
+          value: "15"
+        - name: vip_renewdeadline
+          value: "10"
+        - name: vip_retryperiod
+          value: "2"
+        - name: lb_enable
+          value: "{{ rke2_server.lb_enable | string | lower }}" 
+        - name: lb_port
+          value: "6443"
+        - name: lb_fwdmethod
+          value: "{{ rke2_server.lb_fwdmethod }}"
+        - name: vip_arpRate
+          value: "5000"
+        - name: prometheus_server
+          value: "2112"
+        - name: health_check_port
+          value: "2113"
+        - name: vip_preserve_on_leadership_loss
+          value: "true"
+        image: "{{ global.docker_repo.host }}/rancher/kube-vip:{{ rke2_server.kube_vip.kube_vip_version }}"
+        imagePullPolicy: IfNotPresent
+        name: kube-vip
+        resources:
+          requests:
+            cpu: "75m"
+            memory: "100Mi"
+          limits:
+            cpu: "150m"
+            memory: "200Mi"
+        securityContext:
+          capabilities:
+            add:
+            - NET_ADMIN
+            - NET_RAW
+            drop:
+            - ALL
       hostNetwork: true
       serviceAccountName: kube-vip
-      containers:
-        - name: kube-vip
-          image: "{{ global.docker_repo.host }}/rancher/kube-vip:{{ rke2_server.kube_vip.kube_vip_version }}"
-          imagePullPolicy: IfNotPresent
-          args: ["manager"]
-          env:
-            - name: KUBERNETES_SERVICE_HOST
-              valueFrom:
-                fieldRef:
-                  fieldPath: status.hostIP
-            - name: KUBERNETES_SERVICE_PORT
-              value: "6443"
-            - name: address
-              value: "{{ rke2_server.kube_vip.virtual_ip }}"
-            - name: vip_interface
-              value: "{{ rke2_server.kube_vip.kube_vip_interface }}"
-            - name: vip_subnet
-              value: "32"
-            - name: vip_arp
-              value: "true"
-            - name: vip_leaderelection
-              value: "true"
-            - name: vip_leaseduration
-              value: "15"
-            - name: vip_renewdeadline
-              value: "10"
-            - name: vip_retryperiod
-              value: "2"
-            - name: cp_enable
-              value: "true"
-            - name: cp_namespace
-              value: "kube-system"
-            - name: svc_enable
-              value: "false"
-            - name: port
-              value: "6443"
-          securityContext:
-            capabilities:
-              add:
-                - NET_ADMIN
-                - NET_RAW
-              drop:
-                - ALL
       tolerations:
-        - effect: NoSchedule
-          operator: Exists
-        - effect: NoExecute
-          operator: Exists
+      - effect: NoSchedule
+        operator: Exists
+      - effect: NoExecute
+        operator: Exists
+  updateStrategy: {}
