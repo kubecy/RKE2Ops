@@ -1,4 +1,4 @@
-# Rke2Ops
+# RKE2Ops
 <!-- Logo -->
 <img src="https://github.com/kubecy/Rke2Ops/blob/main/pics/RKE2OpsK8S.png?raw=true" width="220px" alt="Rke2Ops logo"/>
 <!-- Rke2Ops 完整版徽章 -->
