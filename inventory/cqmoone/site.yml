@@ -81,7 +81,7 @@ rke2_server:
   disable_cloud_controller: true            ## 禁用 rke2 默认云控制器管理器
   disable_kube_proxy: true                  ## 是否禁用 kube-proxy, 默认是：false; 如果需要禁用则修改为：true
 
-  ingress_controller: "none"             ## 部署 Ingress Controller, 参数: none, ingress-nginx、traefik; 从 RKE2 v1.36 开始, Traefik 默认部署
+  ingress_controller: "none"                ## 部署 Ingress Controller, 参数: none, ingress-nginx、traefik; 从 RKE2 v1.36 开始, Traefik 默认部署
 
   traefik:                                  ## HelmChartConfig 配置 Traefik 清单
     deployment:

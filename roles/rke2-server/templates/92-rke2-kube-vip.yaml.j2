@@ -50,7 +50,7 @@ kind: DaemonSet
 metadata:
   labels:
     app.kubernetes.io/name: kube-vip-ds
-    app.kubernetes.io/version: v1.3.2
+    app.kubernetes.io/version: "{{ rke2_server.kube_vip.kube_vip_version }}"
   name: kube-vip-ds
   namespace: kube-system
 spec:
@@ -61,7 +61,7 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: kube-vip-ds
-        app.kubernetes.io/version: v1.3.2
+        app.kubernetes.io/version: "{{ rke2_server.kube_vip.kube_vip_version }}"
     spec:
       affinity:
         nodeAffinity:
@@ -83,6 +83,13 @@ spec:
           valueFrom:
             fieldRef:
               fieldPath: spec.nodeName
+        # 开启kubeProxyReplacement 无法访问 Service IP, Cilium等待VIP, kube-vip等待cilium 进入死循环; 配置环境变量 kube-vip 直接连本节点 API Server 引导 VIP
+        - name: KUBERNETES_SERVICE_HOST
+          valueFrom:
+            fieldRef:
+              fieldPath: status.hostIP
+        - name: KUBERNETES_SERVICE_PORT
+          value: "6443"
         - name: address
           value: "{{ rke2_server.kube_vip.virtual_ip }}"
         - name: port
@@ -114,15 +121,15 @@ spec:
         - name: vip_retryperiod
           value: "2"
         - name: lb_enable
-          value: "{{ rke2_server.lb_enable | string | lower }}" 
+          value: "{{ rke2_server.kube_vip.lb_enable | string | lower }}"
         - name: lb_port
           value: "6443"
         - name: lb_fwdmethod
-          value: "{{ rke2_server.lb_fwdmethod }}"
+          value: "{{ rke2_server.kube_vip.lb_fwdmethod }}"
         - name: vip_arpRate
           value: "5000"
         - name: prometheus_server
-          value: "2112"
+          value: ":2112"
         - name: health_check_port
           value: "2113"
         - name: vip_preserve_on_leadership_loss

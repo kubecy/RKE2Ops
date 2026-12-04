@@ -45,9 +45,11 @@ rke2_server:
   GatewayAPI_VERSION: "v1.4.1"                 ## Kubernetes Gateway API 版本;  Gateway API 版本一定要与cilium版本兼容, 否则cilium-operator和cilium-agent报错
   kube_vip:
     enabled: true                              ## kube-vip开关: true Or false
-    kube_vip_version: "v1.2.3"                 ## 镜像版本 KVVERSION=$(curl -sL https://api.github.com/repos/kube-vip/kube-vip/releases | jq -r ".[0].name")
+    kube_vip_version: "v1.3.2"                 ## 镜像版本 KVVERSION=$(curl -sL https://api.github.com/repos/kube-vip/kube-vip/releases | jq -r ".[0].name")
     kube_vip_interface: "ens33"                ## 接口
     virtual_ip: "{{ global.ha_ip }}"           ## Kube-VIP
+    lb_enable: "true"                          ## 启用 IPVS 模式的服务负载均衡器 无法与配置了 IPVS 模式的 kubeproxy 一起工作
+    lb_fwdmethod: "local"                      ## 负载均衡器的转发方式: local （默认值）、 masquerade 、 tunnel 、 directroute 和 bypass
 
   db:
     user: etcd
@@ -79,7 +81,7 @@ rke2_server:
   disable_cloud_controller: true            ## 禁用 rke2 默认云控制器管理器
   disable_kube_proxy: true                  ## 是否禁用 kube-proxy, 默认是：false; 如果需要禁用则修改为：true
 
-  ingress_controller: "none"             ## 部署 Ingress Controller, 参数: none, ingress-nginx、traefik; 从 RKE2 v1.36 开始, Traefik 默认部署
+  ingress_controller: "none"                ## 部署 Ingress Controller, 参数: none, ingress-nginx、traefik; 从 RKE2 v1.36 开始, Traefik 默认部署
 
   traefik:                                  ## HelmChartConfig 配置 Traefik 清单
     deployment:

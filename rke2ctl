@@ -184,18 +184,20 @@ usage() {
   ./rke2ctl list                                             列出全部环境 (sample 除外)
   ./rke2ctl new   <环境名>                                   创建新部署环境, 自动加密 secrets.yml 与 secretsRoot.yml 并建 packages_rke2 目录
   ./rke2ctl del   <环境名>                                   删除部署环境 (inventory/ 与 packages_rke2/ 下同名目录)
-  ./rke2ctl setup <环境名> ssh-copy                          发 SSH 公钥
-  ./rke2ctl setup <环境名> <|rke2-server|rke2-agent|all>     部署 k8s-master、k8s-worker, all 为先部署 rke2-server 再部署 rke2-agent
-  ./rke2ctl download <环境名>                                离线下载 RKE2 安装包至 packages_rke2/<环境名>/<版本>/<架构>
+  ./rke2ctl setup install <环境名> ssh-copy                   发 SSH 公钥
+  ./rke2ctl setup install <环境名> <rke2-server|rke2-agent|all>  部署 k8s-master、k8s-worker, all 为先部署 rke2-server 再部署 rke2-agent
+  ./rke2ctl download <环境名>                                离线下载 RKE2 安装包至 packages_rke2/<环境名>/<版本>/<架构> (仅下载, 不校验)
+  ./rke2ctl validate <环境名>                                校验离线包完整性 (文件存在/非空, sha256, kube-vip 镜像包)
   ./rke2ctl push <环境名> [registry]                         离线镜像一键导入私有仓库
 
 示例:
   ./rke2ctl new cq-moone-k45                                 创建部署环境
   ./rke2ctl download cq-moone-k45                            按 cq-moone-k45 的 rke2_version/arch/cni 配置下载
-  ./rke2ctl setup cq-moone-k45 ssh-copy                      分发公钥
-  ./rke2ctl setup cq-moone-k45 rke2-server                   部署 k8s-master
-  ./rke2ctl setup cq-moone-k45 rke2-agent                    部署 k8s-worker
-  ./rke2ctl setup cq-moone-k45 all                           先部署 k8s-master 再部署 k8s-worker
+  ./rke2ctl validate cq-moone-k45                            校验 cq-moone-k45 下载的离线包
+  ./rke2ctl setup install cq-moone-k45 ssh-copy              分发公钥
+  ./rke2ctl setup install cq-moone-k45 rke2-server           部署 k8s-master
+  ./rke2ctl setup install cq-moone-k45 rke2-agent            部署 k8s-worker
+  ./rke2ctl setup install cq-moone-k45 all                   先部署 k8s-master 再部署 k8s-worker
 
 EOF
 }
@@ -272,17 +274,19 @@ cmd_new() {
   # 后续步骤输出 (动态对齐: 命令列宽取最长项)
   local -a steps_cmd=(
     "rke2ctl download ${env_name}"
+    "rke2ctl validate ${env_name}"
     "vim ${env_dir}/hosts"
     "vim ${env_dir}/site.yml"
     "ansible-vault edit ${env_dir}/secrets.yml"
     "ansible-vault edit ${env_dir}/secretsRoot.yml"
-    "rke2ctl setup ${env_name} ssh-copy"
-    "rke2ctl setup ${env_name} rke2-server"
-    "rke2ctl setup ${env_name} rke2-agent"
-    "rke2ctl setup ${env_name} all"
+    "rke2ctl setup install ${env_name} ssh-copy"
+    "rke2ctl setup install ${env_name} rke2-server"
+    "rke2ctl setup install ${env_name} rke2-agent"
+    "rke2ctl setup install ${env_name} all"
   )
   local -a steps_desc=(
     "下载 RKE2 离线包"
+    "校验离线包完整性"
     "配置主机清单"
     "修改环境变量"
     "填入普通用户密码免密 (base64)"
@@ -342,12 +346,12 @@ cmd_del() {
 }
 
 cmd_setup() {
-  [[ $# -eq 2 ]] || {
-    logger error "setup 需要 2 个参数: 环境名 与 部署类型"
+  [[ $# -eq 3 && "$1" == "install" ]] || {
+    logger error "setup 用法: ./rke2ctl setup install <环境名> <部署类型>"
     usage >&2
     exit 2
   }
-  local env_name="$1" node_type="$2"
+  local env_name="$2" node_type="$3"
 
   case "${node_type}" in
     all|rke2-server|rke2-agent|ssh-copy) ;;
@@ -555,18 +559,25 @@ _rke2ctl() {
   cur="${COMP_WORDS[COMP_CWORD]}"
 
   if [[ "${COMP_CWORD}" -eq 1 ]]; then
-    mapfile -t COMPREPLY < <(compgen -W "new del list setup download push help bash-completion" -- "${cur}")
+    mapfile -t COMPREPLY < <(compgen -W "new del list setup download validate push help bash-completion" -- "${cur}")
     return 0
   fi
 
   case "${COMP_WORDS[1]}" in
     new)
       ;;
-    del|download|push|setup)
+    setup)
+      if [[ "${COMP_CWORD}" -eq 2 ]]; then
+        mapfile -t COMPREPLY < <(compgen -W "install" -- "${cur}")
+      elif [[ "${COMP_WORDS[2]}" == "install" && "${COMP_CWORD}" -eq 3 ]]; then
+        mapfile -t COMPREPLY < <(compgen -W "$(_rke2ctl_envs)" -- "${cur}")
+      elif [[ "${COMP_WORDS[2]}" == "install" && "${COMP_CWORD}" -eq 4 ]]; then
+        mapfile -t COMPREPLY < <(compgen -W "all rke2-server rke2-agent ssh-copy" -- "${cur}")
+      fi
+      ;;
+    del|download|validate|push)
       if [[ "${COMP_CWORD}" -eq 2 ]]; then
         mapfile -t COMPREPLY < <(compgen -W "$(_rke2ctl_envs)" -- "${cur}")
-      elif [[ "${COMP_WORDS[1]}" == "setup" && "${COMP_CWORD}" -eq 3 ]]; then
-        mapfile -t COMPREPLY < <(compgen -W "all rke2-server rke2-agent ssh-copy" -- "${cur}")
       fi
       ;;
   esac
@@ -601,6 +612,78 @@ EOF
   echo " "
 }
 
+# 终端颜色 (非终端自动禁用)
+if [[ -t 1 ]]; then
+  C_RESET=$'\033[0m'; C_BOLD=$'\033[1m'
+  C_GREEN=$'\033[32m'; C_YELLOW=$'\033[33m'
+  C_RED=$'\033[31m'; C_CYAN=$'\033[36m'
+else
+  C_RESET="" C_BOLD="" C_GREEN="" C_YELLOW="" C_RED="" C_CYAN=""
+fi
+
+# 从下载 URL 提取代理/镜像主机名
+source_label() {
+  local host="${1#*://}"
+  host="${host%%/*}"
+  printf '%s' "${host:-未知}"
+}
+
+# 渲染单行下载进度 (仅终端)
+render_download_progress() {
+  local total="$1" size="$2" source="$3"
+  local pct filled empty bar blanks
+  if (( total > 0 )); then
+    pct=$(( size * 100 / total ))
+    (( pct > 99 )) && pct=99
+    filled=$(( pct * 20 / 100 ))
+    empty=$(( 20 - filled ))
+    printf -v bar '%*s' "${filled}" ''
+    printf -v blanks '%*s' "${empty}" ''
+    printf '\r\033[K下载进度：[ %s%s %3d%% ] （代理：%s）' \
+      "${bar// /=}" "${blanks}" "${pct}" "${source}"
+  else
+    (( size > 0 )) || return 0
+    printf '\r\033[K下载进度：[ 已下载 %s Bytes ] （代理：%s）' "${size}" "${source}"
+  fi
+}
+
+# 下载单个文件并显示进度; 失败时删除残留文件
+download_with_progress() {
+  local file="$1" url="$2" out="$3"
+  local source header_file pid rc total size bar
+  source="$(source_label "${url}")"
+  header_file="$(mktemp)" || return 1
+  rm -f "${out}"
+  curl -fsSL --connect-timeout 10 --retry 2 --retry-delay 2 --retry-all-errors \
+      -D "${header_file}" -o "${out}" "${url}" 2>/dev/null &
+  pid=$!
+  while kill -0 "${pid}" 2>/dev/null; do
+    if [[ -t 1 ]]; then
+      total="$(awk 'tolower($1) == "content-length:" { v = $2 } END { print v + 0 }' \
+        "${header_file}" 2>/dev/null)"
+      size="$(stat -c %s "${out}" 2>/dev/null || echo 0)"
+      render_download_progress "${total}" "${size}" "${source}"
+    fi
+    sleep 0.2
+  done
+  wait "${pid}"
+  rc=$?
+  rm -f "${header_file}"
+  if [[ "${rc}" -ne 0 ]]; then
+    [[ -t 1 ]] && printf '\r\033[K'
+    rm -f "${out}"
+    return "${rc}"
+  fi
+  if [[ -t 1 ]]; then
+    printf -v bar '%*s' 20 ''
+    printf '\r\033[K下载进度：[ %s 100%% ] （代理：%s）%s下载完成!%s\n' \
+      "${bar// /=}" "${source}" "${C_GREEN}" "${C_RESET}"
+  else
+    printf '下载完成: %s (代理: %s)\n' "${file}" "${source}"
+  fi
+  return 0
+}
+
 cmd_download() {
   [[ $# -eq 1 ]] || {
     logger error "download 需要 1 个参数: 环境名"
@@ -609,8 +692,8 @@ cmd_download() {
   }
   local env_name="$1"
   local version arch_raw cni
-  local arch_linux arch_short version_urlsafe dest_dir site_file download_proxy
-  local kv_enabled kv_version
+  local arch_linux arch_short version_urlsafe version_dash dest_dir site_file download_proxy
+  local kv_enabled kv_version file_width
 
   require_valid_env "${env_name}"
   site_file="${INVENTORY_DIR}/${env_name}/site.yml"
@@ -635,6 +718,7 @@ cmd_download() {
     exit 2
   fi
   version_urlsafe="${version//+/%2B}"
+  version_dash="${version//+/-}"   # 国内镜像路径: v1.36.3+rke2r1 -> v1.36.3-rke2r1
 
   resolve_arch "${arch_raw}" arch_linux arch_short
 
@@ -655,64 +739,95 @@ cmd_download() {
     *calico*) files+=("rke2-images-calico.${arch_linux}.tar.gz") ;;
   esac
 
+  # 完整依赖包清单 (含 kube-vip), 按包名/下载状态两列展示
+  local -a display_files=("${files[@]}")
+  case "${kv_enabled}" in
+    yes|YES|true|TRUE|1|on|ON)
+      [[ -n "${kv_version}" ]] && display_files+=("kube-vip-image-${kv_version}.tar.gz") ;;
+  esac
+  local display_file
+  for display_file in "${display_files[@]}"; do
+    (( ${#display_file} > file_width )) && file_width=${#display_file}
+  done
+  (( file_width += 2 ))
+
+  logger info "需要下载 ${version} 相关依赖包, 如下:"
+  echo "==================================================="
+  printf '%s包名%s%*s%s下载状态%s\n' \
+    "${C_BOLD}${C_CYAN}" "${C_RESET}" $((file_width - 4)) '' "${C_BOLD}${C_CYAN}" "${C_RESET}"
+  echo "---------------------------------------------------"
+  for display_file in "${display_files[@]}"; do
+    if [[ -s "${dest_dir}/${display_file}" ]]; then
+      printf '%-*s%s已存在 (跳过)%s\n' "${file_width}" "${display_file}" "${C_GREEN}" "${C_RESET}"
+    else
+      printf '%-*s%s待下载%s\n' "${file_width}" "${display_file}" "${C_YELLOW}" "${C_RESET}"
+    fi
+  done
+  echo "==================================================="
+
   local -a github_mirrors=()
   read -r -a github_mirrors <<< "${download_proxy}"
-  local file url github_path fetch_ok
+  local file url github_path rancher_url fetch_ok mirror_url
   local -a urls
   for file in "${files[@]}"; do
-    github_path=""
+    url="" github_path="" rancher_url=""
     case "${file}" in
       install.sh)
+        rancher_url="https://rancher-mirror.rancher.cn/rke2/install.sh"
         url="https://get.rke2.io" ;;
       rancher-load-images.sh)
         github_path="rancher/rancher/releases/download/v2.15.0/rancher-load-images.sh" ;;
       *)
+        rancher_url="https://rancher-mirror.rancher.cn/rke2/releases/download/${version_dash}/${file}"
         github_path="rancher/rke2/releases/download/${version_urlsafe}/${file}" ;;
     esac
 
-    if [[ -s "${dest_dir}/${file}" ]]; then
-      logger info "已存在, 跳过下载: ${file}"
-      continue
-    fi
+    [[ -s "${dest_dir}/${file}" ]] && continue
 
     urls=()
+    [[ -n "${rancher_url}" ]] && urls+=("${rancher_url}")
     if [[ -n "${github_path}" ]]; then
       for mirror in "${github_mirrors[@]}"; do
         urls+=("${mirror}https://github.com/${github_path}")
       done
       urls+=("https://github.com/${github_path}")
     else
+      if [[ "${file}" == "install.sh" ]]; then
+        urls+=("https://fastly.jsdelivr.net/gh/rancher/rke2@${version_urlsafe}/install.sh")
+      fi
       urls+=("${url}")
     fi
 
+    if [[ -t 1 ]]; then
+      printf '%s正在下载:%s %s\n' "${C_CYAN}" "${C_RESET}" "${file}"
+    else
+      printf '正在下载: %s\n' "${file}"
+    fi
     fetch_ok=0
+    mirror_url=""
     for mirror_url in "${urls[@]}"; do
-      logger info "正在下载: ${file} <- ${mirror_url}"
-      if curl -fL --connect-timeout 10 --retry 2 --retry-delay 2 --retry-all-errors \
-          -o "${dest_dir}/${file}" "${mirror_url}"; then
+      if download_with_progress "${file}" "${mirror_url}" "${dest_dir}/${file}"; then
         fetch_ok=1
         break
       fi
-      rm -f "${dest_dir}/${file}"
     done
     if [[ "${fetch_ok}" -ne 1 ]]; then
-      logger error "下载失败: ${file} (全部加速镜像及官方直连均失败)"
+      if [[ -t 1 ]]; then
+        printf '\r\033[K下载进度：[ %20s 0%% ] （代理：%s）%s下载失败!%s\n' \
+          '' "$(source_label "${mirror_url}")" "${C_RED}" "${C_RESET}"
+      else
+        printf '下载失败: %s (代理: %s)\n' "${file}" "$(source_label "${mirror_url}")"
+      fi
       exit 1
     fi
   done
-
-  local checksum_file="${dest_dir}/sha256sum-${arch_short}.txt"
-  [[ -f "${checksum_file}" ]] || { logger error "缺少校验文件 ${checksum_file}"; exit 1; }
-  local failed=0
-  verify_checksums "${checksum_file}" "${dest_dir}" "${arch_linux}" "${files[@]}"
-  failed=$?
 
   case "${kv_enabled}" in
     yes|YES|true|TRUE|1|on|ON)
       if [[ -z "${kv_version}" ]]; then
         logger warn "site.yml 的 rke2_server.kube_vip.enabled 为 yes, 但未配置 kube_vip_version, 跳过 kube-vip 镜像下载"
       else
-        local kv_image="ghcr.m.daocloud.io/kube-vip/kube-vip:${kv_version}"
+        local kv_image="ghcr.io/kube-vip/kube-vip:${kv_version}"
         local kv_tag="rancher/kube-vip:${kv_version}"
         local kv_tarball="${dest_dir}/kube-vip-image-${kv_version}.tar.gz"
         local kv_list="${dest_dir}/rke2-images-all.${arch_linux}.txt"
@@ -725,7 +840,7 @@ cmd_download() {
           fi
           logger info "拉取 kube-vip 镜像: ${kv_image}"
           if ! ${kv_sudo_cmd} docker pull --platform "linux/${arch_short}" "${kv_image}"; then
-            logger error "docker pull 失败: ${kv_image} (请确认 ghcr.m.daocloud.io 可达或检查 kube_vip_version)"
+            logger error "docker pull 失败: ${kv_image} (请确认 ghcr.io 可达或检查 kube_vip_version)"
             exit 1
           fi
           ${kv_sudo_cmd} docker tag "${kv_image}" "${kv_tag}"
@@ -735,8 +850,6 @@ cmd_download() {
             rm -f "${kv_tarball}"
             exit 1
           fi
-        else
-          logger info "已存在, 跳过下载: $(basename "${kv_tarball}")"
         fi
         if ! grep -qF "${kv_tag}" "${kv_list}"; then
           printf '%s\n' "${kv_tag}" >> "${kv_list}"
@@ -751,12 +864,118 @@ cmd_download() {
       ;;
   esac
 
-  if [[ "${failed}" -eq 0 ]]; then
-    logger info "全部下载完成并校验通过: ${dest_dir}"
-  else
-    logger error "存在失败项, 修复后重跑: ./rke2ctl download ${env_name}"
+  logger info "全部下载完成: ${dest_dir}"
+  logger info "完整性校验请执行: ./rke2ctl validate ${env_name}"
+  exit 0
+}
+
+cmd_validate() {
+  [[ $# -eq 1 ]] || {
+    logger error "validate 需要 1 个参数: 环境名"
+    usage >&2
+    exit 2
+  }
+  local env_name="$1"
+  local version arch_raw cni arch_linux arch_short site_file dest_dir kv_enabled kv_version
+
+  require_valid_env "${env_name}"
+  site_file="${INVENTORY_DIR}/${env_name}/site.yml"
+  [[ -f "${site_file}" ]] || {
+    logger error "找不到 ${site_file}, 请先 ./rke2ctl new ${env_name} 或指定已有环境名"
     exit 1
+  }
+
+  site_get_field "${site_file}" '^rke2_version' version
+  site_get_field "${site_file}" '^arch' arch_raw
+  arch_raw="$(printf '%s' "${arch_raw}" | tr 'A-Z' 'a-z')"
+  site_get_field "${site_file}" '^[[:space:]]*cni' cni
+  cni="$(printf '%s' "${cni}" | tr 'A-Z' 'a-z')"
+  read_kube_vip "${site_file}" kv_enabled kv_version
+  logger info "环境 ${env_name} 配置:"\
+    "rke2_version=${version:-空} arch=${arch_raw:-空} cni=${cni:-none}"
+
+  if ! [[ "${version}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+\+rke2r[0-9]+(\.[0-9a-zA-Z]+)*$ ]]; then
+    logger error "site.yml 中缺少合法的 rke2_version:"\
+      "${version:-空} (示例: v1.34.6+rke2r3)"
+    exit 2
   fi
+  resolve_arch "${arch_raw}" arch_linux arch_short
+
+  dest_dir="${REPO_ROOT}/packages_rke2/${env_name}/${version}/${arch_short}"
+  [[ -d "${dest_dir}" ]] || {
+    logger error "找不到离线包目录: ${dest_dir}"
+    logger error "请先下载: ./rke2ctl download ${env_name}"
+    exit 1
+  }
+
+  # 注意: 与 cmd_download 的 files 列表保持一致
+  local -a files=(
+    "install.sh"
+    "rancher-load-images.sh"
+    "rke2.${arch_linux}.tar.gz"
+    "sha256sum-${arch_short}.txt"
+    "rke2-images-all.${arch_linux}.txt"
+    "rke2-images.${arch_linux}.tar.gz"
+  )
+  case "${cni}" in
+    *cilium*) files+=("rke2-images-cilium.${arch_linux}.tar.gz") ;;
+    *canal*)  files+=("rke2-images-canal.${arch_linux}.tar.gz")  ;;
+    *calico*) files+=("rke2-images-calico.${arch_linux}.tar.gz") ;;
+  esac
+
+  # 用 -s: 空校验文件会让 verify_checksums 静默退化为全部非空检查
+  local checksum_file="${dest_dir}/sha256sum-${arch_short}.txt"
+  [[ -s "${checksum_file}" ]] || {
+    logger error "校验文件缺失或为空: ${checksum_file}"
+    logger error "请重新下载: ./rke2ctl download ${env_name}"
+    exit 1
+  }
+
+  local failed=0
+  verify_checksums "${checksum_file}" "${dest_dir}" "${arch_linux}" "${files[@]}" || failed=1
+
+  local kv_tarball
+  case "${kv_enabled}" in
+    yes|YES|true|TRUE|1|on|ON)
+      if [[ -z "${kv_version}" ]]; then
+        logger warn "site.yml 的 rke2_server.kube_vip.enabled 为 yes, 但未配置 kube_vip_version, 跳过 kube-vip 校验"
+      else
+        kv_tarball="${dest_dir}/kube-vip-image-${kv_version}.tar.gz"
+        if [[ -s "${kv_tarball}" ]]; then
+          logger info "非空检查通过: $(basename "${kv_tarball}")"
+        else
+          logger error "文件缺失或为空: $(basename "${kv_tarball}")"
+          logger error "请重新下载: ./rke2ctl download ${env_name}"
+          failed=1
+        fi
+      fi
+      ;;
+    *)
+      logger info "site.yml 的 rke2_server.kube_vip.enabled 非 yes 或未配置, 跳过 kube-vip 校验"
+      ;;
+  esac
+
+  if [[ "${failed}" -eq 0 ]]; then
+    logger info "离线包校验通过: ${dest_dir}"
+    exit 0
+  fi
+  logger error "离线包校验失败, 请按提示删除对应文件后重新下载: ./rke2ctl download ${env_name}"
+  exit 1
+}
+
+# 打印单镜像推送状态 (success=绿, error=红, exist=黄)
+# src_width/target_width 用于列对齐
+print_push_status() {
+  local source="$1" target="$2" status="$3" src_width="$4" target_width="$5"
+  local color="" label=""
+  case "${status}" in
+    success) color="${C_GREEN}";  label="success" ;;
+    error)   color="${C_RED}";    label="error" ;;
+    exist)   color="${C_YELLOW}"; label="exist" ;;
+  esac
+  printf '%-*s ===> %-*s %s[%s]%s\n' \
+    "${src_width}" "${source}" "${target_width}" "${target}" \
+    "${color}" "${label}" "${C_RESET}"
 }
 
 cmd_push() {
@@ -802,13 +1021,8 @@ cmd_push() {
   }
 
   local image_list_file="${dest_dir}/rke2-images-all.${arch_linux}.txt"
-  local loader="${dest_dir}/rancher-load-images.sh"
   [[ -f "${image_list_file}" ]] || {
     logger error "缺少镜像清单: ${image_list_file}"
-    exit 1
-  }
-  [[ -f "${loader}" ]] || {
-    logger error "缺少 ${loader}, 请重跑 ./rke2ctl download ${env_name}"
     exit 1
   }
 
@@ -845,29 +1059,63 @@ cmd_push() {
   logger info "登录成功: ${registry}"
 
   local failed=0
-  local tmp_local tmp_list
-  tmp_local="$(mktemp)"
-  tmp_list="$(mktemp)"
-  trap 'rm -f "${tmp_local}" "${tmp_list}"' EXIT
   for tarball in "${tarballs[@]}"; do
-    ${sudo_cmd} docker images --format '{{.Repository}}:{{.Tag}}' | sort -u > "${tmp_local}"
-    grep -Fx -f "${tmp_local}" "${image_list_file}" > "${tmp_list}" || true
-    logger info "加载镜像包: $(basename "${tarball}") -> ${registry}"\
-      "(清单按本地已加载镜像过滤为 $(wc -l < "${tmp_list}") 行)"
-    if ( cd "${dest_dir}" && ${sudo_cmd} bash rancher-load-images.sh \
-        -l "${tmp_list}" -i "$(basename "${tarball}")" \
-        -r "${registry}" ); then
-      logger info "加载完成: $(basename "${tarball}")"
-    else
+    logger info "加载镜像包: $(basename "${tarball}")"
+    if ! ${sudo_cmd} docker load -i "${tarball}" >/dev/null 2>&1; then
       logger error "加载失败: $(basename "${tarball}")"
       failed=1
     fi
   done
 
+  local -A local_images=()
+  local image
+  while IFS= read -r image; do
+    [[ -n "${image}" ]] && local_images["${image}"]=1
+  done < <(${sudo_cmd} docker images --format '{{.Repository}}:{{.Tag}}')
+
+  local registry_prefix="${registry%/}"
+  local source target reason push_log
+  local pushed=0 existed=0 skipped=0
+  local src_width=0 target_width
+  while IFS= read -r image; do
+    [[ -n "${image}" && -n "${local_images[${image}]:-}" ]] || continue
+    (( ${#image} > src_width )) && src_width=${#image}
+  done < "${image_list_file}"
+  target_width=$(( ${#registry_prefix} + 1 + src_width ))
+  push_log="$(mktemp)"
+  while IFS= read -r source; do
+    [[ -z "${source}" ]] && continue
+    if [[ -z "${local_images[${source}]:-}" ]]; then
+      ((skipped++))
+      continue
+    fi
+    target="${registry_prefix}/${source}"
+    if ${sudo_cmd} env DOCKER_CLI_EXPERIMENTAL=enabled docker manifest inspect "${target}" >/dev/null 2>&1; then
+      print_push_status "${source}" "${target}" exist "${src_width}" "${target_width}"
+      ((existed++))
+      continue
+    fi
+    : > "${push_log}"
+    if ${sudo_cmd} docker tag "${source}" "${target}" >>"${push_log}" 2>&1 \
+        && ${sudo_cmd} docker push "${target}" >>"${push_log}" 2>&1; then
+      print_push_status "${source}" "${target}" success "${src_width}" "${target_width}"
+      ((pushed++))
+    else
+      print_push_status "${source}" "${target}" error "${src_width}" "${target_width}"
+      reason="$(grep -v '^[[:space:]]*$' "${push_log}" 2>/dev/null | tail -n 1)"
+      [[ -n "${reason}" ]] && logger error "推送失败原因: ${reason}"
+      failed=1
+    fi
+  done < "${image_list_file}"
+  rm -f "${push_log}"
+
+  if [[ "${skipped}" -gt 0 ]]; then
+    logger warn "清单中 ${skipped} 个镜像本地不存在, 已跳过 (通常是未下载的 CNI 镜像)"
+  fi
   if [[ "${failed}" -eq 0 ]]; then
-    logger info "全部镜像包加载完成: ${registry}"
+    logger info "镜像推送完成: 新推送 ${pushed}, 已存在 ${existed}, 跳过 ${skipped} -> ${registry}"
   else
-    logger error "存在加载失败的镜像包 (退出码 ${failed})"
+    logger error "存在推送失败的镜像: 新推送 ${pushed}, 已存在 ${existed}, 跳过 ${skipped} -> ${registry}"
   fi
   exit "${failed}"
 }
@@ -885,6 +1133,7 @@ main() {
     list)         shift; cmd_list "$@" ;;
     setup)        shift; cmd_setup "$@" ;;
     d|download)   shift; cmd_download "$@" ;;
+    validate)     shift; cmd_validate "$@" ;;
     push)         shift; cmd_push "$@" ;;
     help|-h|--help) usage; exit 0 ;;
     bash-completion) shift; cmd_install_completion "$@" ;;
