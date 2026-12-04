@@ -108,6 +108,14 @@
     - hostvars[item].init_master | bool
   run_once: true
 
+- name: add-master 时未找到 init_master, 回退到首个其他 SERVER 节点
+  set_fact:
+    first_master_node: "{{ groups['rke2_server'] | difference([inventory_hostname]) | first }}"
+  when:
+    - rke2_add_master | default(false) | bool
+    - first_master_node is not defined
+  run_once: true
+
 - name: 等待 RKE2 SERVER 初始化, 启动 APIServer服务
   wait_for:
     host: "{{ hostvars[first_master_node].ansible_host }}"
@@ -126,7 +134,9 @@
   changed_when: false
   delegate_to: "{{ first_master_node }}"
   run_once: true
-  when: rke2_server.kube_vip.enabled | default("no") | bool
+  when:
+    - rke2_server.kube_vip.enabled | default("no") | bool
+    - not rke2_add_master | default(false) | bool
 
 - name: 检查是否安装 CNI 插件
   stat:
@@ -141,7 +151,7 @@
     recurse: true
   when: cni_dir.stat.exists
 
-- name: 启动额外的 RKE2 SERVER 服务
+- name: 启动新增的 RKE2 SERVER 服务
   systemd:
     name: rke2-server
     state: restarted

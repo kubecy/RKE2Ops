@@ -9,8 +9,8 @@
 ## ============================================================
 [rke2_server]
 ## 注意: 每个环境必须有且仅有一台主机标记 init_master=true（首台初始化节点）
-cq-moone-master1 ansible_host=192.168.1.11 init_master=true  ansible_become_exe=/usr/bin/sudo.ws
-cq-moone-master2 ansible_host=192.168.1.12
+cq-moone-master1 ansible_host=192.168.1.11 ansible_become_exe=/usr/bin/sudo.ws
+cq-moone-master2 ansible_host=192.168.1.12 init_master=true
 cq-moone-master3 ansible_host=192.168.1.13
 
 ## worker 节点

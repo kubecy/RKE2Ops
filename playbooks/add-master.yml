@@ -1,0 +1,103 @@
+---
+- name: 校验加入参数
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: 校验 add_master 必须是 rke2_server 中的非 init_master 节点
+      assert:
+        that:
+          - add_master is defined
+          - add_master | length > 0
+          - add_master in groups['rke2_server']
+          - not (hostvars[add_master].init_master | default(false) | bool)
+          - groups['rke2_server'] | difference([add_master]) | length >= 1
+        fail_msg: "必须通过 -e add_master=<节点名> 指定 [rke2_server] 中的节点, 且该节点不能带 init_master=true"
+        quiet: true
+
+- name: 预检查目标 master
+  hosts: "{{ add_master }}"
+  gather_facts: false
+  vars_files:
+    - "{{ env_dir }}/secretsRoot.yml"
+    - "{{ env_dir }}/site.yml"
+  any_errors_fatal: true
+  become: yes
+  become_method: sudo
+  vars:
+    ansible_become_pass: "{{ servers[inventory_hostname].rootpass | b64decode }}"
+  tasks:
+    - name: 检查旧 etcd 数据目录
+      stat:
+        path: "{{ global.rke2_data_dir }}/server/db"
+      register: add_master_server_db
+
+    - name: 旧 etcd 数据仍存在
+      fail:
+        msg: "{{ add_master }} 仍存在 {{ global.rke2_data_dir }}/server/db, 请先执行 ./rke2ctl del-master {{ env_dir | basename }} {{ add_master }} 或手动运行 rke2-uninstall.sh"
+      when: add_master_server_db.stat.exists
+
+- name: 清理目标 master 的集群残留
+  hosts: "{{ groups['rke2_server'] | difference([add_master]) | first }}"
+  gather_facts: false
+  vars_files:
+    - "{{ env_dir }}/secretsRoot.yml"
+    - "{{ env_dir }}/site.yml"
+  any_errors_fatal: true
+  become: yes
+  become_method: sudo
+  vars:
+    ansible_become_pass: "{{ servers[inventory_hostname].rootpass | b64decode }}"
+  tasks:
+    - name: 检查节点是否已在集群中运行
+      shell: |
+        export KUBECONFIG=/home/{{ global.k8s_user.user }}/.kube/config
+        export PATH=$PATH:{{ global.rke2_data_dir }}/bin
+        kubectl get node {{ add_master | quote }} --ignore-not-found \
+          -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}'
+      register: add_master_ready
+      changed_when: false
+
+    - name: 节点已处于 Ready, 拒绝重复加入
+      fail:
+        msg: "节点 {{ add_master }} 已在集群中且 Ready, 无需重复执行 add-master"
+      when: add_master_ready.stdout | trim == "True"
+
+    - name: 清理残留的 etcd 成员
+      include_tasks: del-etcd.yml
+      vars:
+        etcd_remove_node: "{{ add_master }}"
+
+    - name: 删除残留 Node 对象
+      shell: |
+        export KUBECONFIG=/home/{{ global.k8s_user.user }}/.kube/config
+        export PATH=$PATH:{{ global.rke2_data_dir }}/bin
+        kubectl delete node {{ add_master | quote }} --ignore-not-found
+
+    - name: 删除残留 node-password secret
+      shell: |
+        export KUBECONFIG=/home/{{ global.k8s_user.user }}/.kube/config
+        export PATH=$PATH:{{ global.rke2_data_dir }}/bin
+        kubectl delete secret -n kube-system {{ (add_master ~ '.node-password.rke2') | quote }} --ignore-not-found
+
+- name: 安装 rke2-server 节点
+  hosts: rke2_server
+  vars_files:
+    - "{{ env_dir }}/secretsRoot.yml"
+    - "{{ env_dir }}/site.yml"
+  any_errors_fatal: true
+  become: yes
+  become_method: sudo
+  vars:
+    ansible_become_pass: "{{ servers[inventory_hostname].rootpass | b64decode }}"
+    rke2_add_master: true
+  pre_tasks:
+    - name: 断言剧本仅作用于单节点
+      assert:
+        that:
+          - ansible_play_hosts | length == 1
+          - ansible_play_hosts[0] == add_master
+        fail_msg: "add-master.yml 必须通过 ./rke2ctl add-master 调用 (--limit <节点>)"
+        quiet: true
+  roles:
+    - prepare
+    - rke2-server

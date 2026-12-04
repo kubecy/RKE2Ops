@@ -34,7 +34,10 @@ RKE2Ops/
 │   ├── rke2-server.yml         # 部署 master
 │   ├── rke2-agent.yml          # 部署 worker
 │   ├── add-worker.yml          # 新增单台 worker
-│   └── del-worker.yml          # 下线单台 worker (drain + 卸载)
+│   ├── del-worker.yml          # 下线单台 worker (drain + 卸载)
+│   ├── add-master.yml          # 新增单台 master (清理残留后加入集群)
+│   ├── del-master.yml          # 下线单台 master (etcd 成员移除 + 卸载)
+│   └── del-etcd.yml            # 共享: 移除 etcd 节点成员
 ├── roles/
 │   ├── prepare/                # 基础初始化 (用户, 目录, 离线包分发)
 │   ├── rke2-server/            # 含 98-kube-vip.yaml.j2 (HA 清单)
@@ -147,6 +150,8 @@ admin@Ubuntu-Desktop:~/RKE2Ops$ ./rke2ctl setup cq-moone all
 | `rke2ctl del <环境名>` | 删除环境（inventory 与 packages_rke2 同名目录） |
 | `rke2ctl add-worker <环境名> <节点名>` | 新增 worker 节点（prepare + rke2-agent，仅作用于该节点） |
 | `rke2ctl del-worker <环境名> <节点名>` | 下线 worker 节点（drain + 卸载 RKE2，自动注释 hosts） |
+| `rke2ctl add-master <环境名> <节点名>` | 新增 master 节点（清理 etcd/Node/secret 残留后加入现有集群） |
+| `rke2ctl del-master <环境名> <节点名>` | 下线 master 节点（drain + etcd 成员移除 + 卸载 RKE2，自动注释 hosts） |
 | `rke2ctl download <环境名>` | 离线下载安装包 + kube-vip 镜像包|
 | `rke2ctl push <环境名> [registry]` | 镜像导入私有仓库（内网） |
 | `rke2ctl setup <环境名> <ssh-copy>` | 分发公钥 |

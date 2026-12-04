@@ -1,0 +1,128 @@
+---
+# 复用: del-master / add-master
+# 变量: etcd_remove_node (必填), 在幸存 master 上执行
+- name: 检测 etcd 客户端证书文件名
+  stat:
+    path: "{{ global.rke2_data_dir }}/server/tls/etcd/server-client.crt"
+  register: etcd_server_client_crt
+
+- name: 设置 etcdctl 证书与目录
+  set_fact:
+    etcd_tls_dir: "{{ global.rke2_data_dir }}/server/tls/etcd"
+    etcd_client_cert: "{{ 'server-client.crt' if etcd_server_client_crt.stat.exists else 'client.crt' }}"
+    etcd_client_key: "{{ 'server-client.key' if etcd_server_client_crt.stat.exists else 'client.key' }}"
+
+- name: 获取本机 etcd 静态 Pod 名称
+  shell: |
+    export KUBECONFIG=/home/{{ global.k8s_user.user }}/.kube/config
+    export PATH=$PATH:{{ global.rke2_data_dir }}/bin
+    pod="$(kubectl get pod -n kube-system -l component=etcd \
+      --field-selector spec.nodeName={{ inventory_hostname }} \
+      -o jsonpath='{.items[0].metadata.name}')"
+    [ -n "$pod" ] || pod="etcd-{{ inventory_hostname }}"
+    printf '%s' "$pod"
+  register: etcd_pod_name
+  changed_when: false
+
+- name: 查询 etcd 集群状态 (仅展示)
+  shell: |
+    export KUBECONFIG=/home/{{ global.k8s_user.user }}/.kube/config
+    export PATH=$PATH:{{ global.rke2_data_dir }}/bin
+    kubectl exec -n kube-system "{{ etcd_pod_name.stdout }}" -- etcdctl endpoint status \
+      --cluster --write-out=table --endpoints=https://127.0.0.1:2379 \
+      --cacert={{ etcd_tls_dir }}/server-ca.crt \
+      --cert={{ etcd_tls_dir }}/{{ etcd_client_cert }} \
+      --key={{ etcd_tls_dir }}/{{ etcd_client_key }}
+  register: etcd_status
+  changed_when: false
+  failed_when: false
+
+- name: 显示 etcd 集群状态
+  debug:
+    var: etcd_status.stdout_lines
+
+- name: 获取 etcd 成员列表
+  shell: |
+    export KUBECONFIG=/home/{{ global.k8s_user.user }}/.kube/config
+    export PATH=$PATH:{{ global.rke2_data_dir }}/bin
+    kubectl exec -n kube-system "{{ etcd_pod_name.stdout }}" -- etcdctl member list \
+      --endpoints=https://127.0.0.1:2379 \
+      --cacert={{ etcd_tls_dir }}/server-ca.crt \
+      --cert={{ etcd_tls_dir }}/{{ etcd_client_cert }} \
+      --key={{ etcd_tls_dir }}/{{ etcd_client_key }}
+  register: etcd_members
+  changed_when: false
+
+- name: 提取 {{ etcd_remove_node }} 对应的 etcd 成员 ID
+  shell: |
+    printf '%s\n' "$MEMBERS" | awk -F', ' -v n="{{ etcd_remove_node }}" 'index($3, n "-") == 1 {print $1}'
+  environment:
+    MEMBERS: "{{ etcd_members.stdout }}"
+  register: etcd_target_ids
+  changed_when: false
+
+- name: etcd 中无 {{ etcd_remove_node }} 成员, 跳过移除
+  debug:
+    msg: "etcd 中未找到前缀为 {{ etcd_remove_node }}- 的成员, 跳过移除"
+  when: etcd_target_ids.stdout_lines | length == 0
+
+- name: 校验非目标 etcd 成员健康
+  shell: |
+    export KUBECONFIG=/home/{{ global.k8s_user.user }}/.kube/config
+    export PATH=$PATH:{{ global.rke2_data_dir }}/bin
+    endpoints="$(printf '%s\n' "$MEMBERS" \
+      | awk -F', ' -v n="{{ etcd_remove_node }}" 'index($3, n "-") != 1 {print $5}' \
+      | tr ' ' '\n' | tr '\n' ',' | sed 's/,\{1,\}$//')"
+    [ -n "$endpoints" ] || { echo "无法确定其他 etcd 成员端点"; exit 1; }
+    kubectl exec -n kube-system "{{ etcd_pod_name.stdout }}" -- etcdctl endpoint health \
+      --endpoints="$endpoints" \
+      --cacert={{ etcd_tls_dir }}/server-ca.crt \
+      --cert={{ etcd_tls_dir }}/{{ etcd_client_cert }} \
+      --key={{ etcd_tls_dir }}/{{ etcd_client_key }}
+  environment:
+    MEMBERS: "{{ etcd_members.stdout }}"
+  register: etcd_health
+  changed_when: false
+  when: etcd_target_ids.stdout_lines | length > 0
+
+- name: 校验移除后至少保留 2 个 etcd 成员
+  vars:
+    etcd_member_total: "{{ etcd_members.stdout_lines | length }}"
+    etcd_member_removable: "{{ etcd_target_ids.stdout_lines | length }}"
+  assert:
+    that:
+      - ((etcd_member_total | int) - (etcd_member_removable | int)) >= 2
+    fail_msg: "etcd 当前 {{ etcd_member_total }} 个成员, 移除 {{ etcd_member_removable }} 个后少于 2 个, 拒绝执行以避免丢失 quorum"
+  when: etcd_target_ids.stdout_lines | length > 0
+
+- name: 从 etcd 移除 {{ etcd_remove_node }} 成员
+  shell: |
+    export KUBECONFIG=/home/{{ global.k8s_user.user }}/.kube/config
+    export PATH=$PATH:{{ global.rke2_data_dir }}/bin
+    kubectl exec -n kube-system "{{ etcd_pod_name.stdout }}" -- etcdctl member remove "{{ item }}" \
+      --endpoints=https://127.0.0.1:2379 \
+      --cacert={{ etcd_tls_dir }}/server-ca.crt \
+      --cert={{ etcd_tls_dir }}/{{ etcd_client_cert }} \
+      --key={{ etcd_tls_dir }}/{{ etcd_client_key }}
+  loop: "{{ etcd_target_ids.stdout_lines }}"
+  when: etcd_target_ids.stdout_lines | length > 0
+
+- name: 复核 etcd 成员列表
+  shell: |
+    export KUBECONFIG=/home/{{ global.k8s_user.user }}/.kube/config
+    export PATH=$PATH:{{ global.rke2_data_dir }}/bin
+    kubectl exec -n kube-system "{{ etcd_pod_name.stdout }}" -- etcdctl member list \
+      --endpoints=https://127.0.0.1:2379 \
+      --cacert={{ etcd_tls_dir }}/server-ca.crt \
+      --cert={{ etcd_tls_dir }}/{{ etcd_client_cert }} \
+      --key={{ etcd_tls_dir }}/{{ etcd_client_key }}
+  register: etcd_members_after
+  changed_when: false
+  when: etcd_target_ids.stdout_lines | length > 0
+
+- name: 断言 etcd 中已无 {{ etcd_remove_node }} 成员
+  assert:
+    that:
+      - etcd_members_after.stdout_lines | select('search', '^[0-9a-f]+, [^,]*, ' ~ (etcd_remove_node | regex_escape) ~ '-') | list | length == 0
+    fail_msg: "etcd 中仍存在前缀为 {{ etcd_remove_node }}- 的成员"
+  when: etcd_target_ids.stdout_lines | length > 0

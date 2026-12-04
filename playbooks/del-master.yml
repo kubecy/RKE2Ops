@@ -1,0 +1,110 @@
+---
+- name: 校验下线参数
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: 校验 del_master 必须是 rke2_server 中的节点
+      assert:
+        that:
+          - del_master is defined
+          - del_master | length > 0
+          - del_master in groups['rke2_server']
+          - groups['rke2_server'] | length >= 2
+        fail_msg: "必须通过 -e del_master=<节点名> 指定 [rke2_server] 中的 master 节点, 且环境中至少保留 1 台 master"
+        quiet: true
+
+    - name: 提示 init_master 节点
+      debug:
+        msg: "注意: {{ del_master }} 为 init_master=true 节点, 删除后如需全量重部署, 请为另一台 master 标记 init_master=true"
+      when: hostvars[del_master].init_master | default(false) | bool
+
+- name: 预检查目标 master
+  hosts: "{{ del_master }}"
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: 检查 RKE2 卸载脚本是否存在
+      stat:
+        path: /usr/local/bin/rke2-uninstall.sh
+      register: rke2_uninstall_script
+
+    - name: 卸载脚本缺失
+      fail:
+        msg: "未找到 /usr/local/bin/rke2-uninstall.sh, 无法卸载 {{ inventory_hostname }}"
+      when: not rke2_uninstall_script.stat.exists
+
+- name: 驱逐节点并从 etcd 移除成员
+  hosts: "{{ groups['rke2_server'] | difference([del_master]) | first }}"
+  gather_facts: false
+  vars_files:
+    - "{{ env_dir }}/secretsRoot.yml"
+    - "{{ env_dir }}/site.yml"
+  any_errors_fatal: true
+  become: yes
+  become_method: sudo
+  vars:
+    ansible_become_pass: "{{ servers[inventory_hostname].rootpass | b64decode }}"
+  tasks:
+    - name: 检查节点是否存在于集群
+      shell: |
+        export KUBECONFIG=/home/{{ global.k8s_user.user }}/.kube/config
+        export PATH=$PATH:{{ global.rke2_data_dir }}/bin
+        kubectl get node {{ del_master | quote }} --ignore-not-found -o name
+      register: del_master_check
+      changed_when: false
+
+    - name: 驱逐节点上的 Pod
+      shell: |
+        export KUBECONFIG=/home/{{ global.k8s_user.user }}/.kube/config
+        export PATH=$PATH:{{ global.rke2_data_dir }}/bin
+        kubectl drain {{ del_master | quote }} --ignore-daemonsets --delete-emptydir-data --force --timeout=300s
+      when: del_master_check.stdout | trim | length > 0
+
+    - name: 节点不在集群中, 跳过 drain
+      debug:
+        msg: "节点 {{ del_master }} 不在集群中, 跳过 drain, 继续执行 etcd 成员清理与卸载"
+      when: del_master_check.stdout | trim | length == 0
+
+    - name: 从 etcd 移除该节点成员
+      include_tasks: del-etcd.yml
+      vars:
+        etcd_remove_node: "{{ del_master }}"
+
+- name: 卸载目标 master 上的 RKE2
+  hosts: "{{ del_master }}"
+  gather_facts: false
+  vars_files:
+    - "{{ env_dir }}/secretsRoot.yml"
+    - "{{ env_dir }}/site.yml"
+  any_errors_fatal: true
+  become: yes
+  become_method: sudo
+  vars:
+    ansible_become_pass: "{{ servers[inventory_hostname].rootpass | b64decode }}"
+  tasks:
+    - name: 执行 RKE2 卸载脚本
+      shell: /usr/local/bin/rke2-uninstall.sh
+
+- name: 清理集群中的节点记录
+  hosts: "{{ groups['rke2_server'] | difference([del_master]) | first }}"
+  gather_facts: false
+  vars_files:
+    - "{{ env_dir }}/secretsRoot.yml"
+    - "{{ env_dir }}/site.yml"
+  any_errors_fatal: true
+  become: yes
+  become_method: sudo
+  vars:
+    ansible_become_pass: "{{ servers[inventory_hostname].rootpass | b64decode }}"
+  tasks:
+    - name: 删除 Node 对象
+      shell: |
+        export KUBECONFIG=/home/{{ global.k8s_user.user }}/.kube/config
+        export PATH=$PATH:{{ global.rke2_data_dir }}/bin
+        kubectl delete node {{ del_master | quote }} --ignore-not-found
+
+    - name: 删除 node-password secret
+      shell: |
+        export KUBECONFIG=/home/{{ global.k8s_user.user }}/.kube/config
+        export PATH=$PATH:{{ global.rke2_data_dir }}/bin
+        kubectl delete secret -n kube-system {{ (del_master ~ '.node-password.rke2') | quote }} --ignore-not-found
