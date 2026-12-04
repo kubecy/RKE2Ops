@@ -1,0 +1,90 @@
+---
+- name: 校验下线参数
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: 校验 del_node 必须是 rke2_agent 中的节点
+      assert:
+        that:
+          - del_node is defined
+          - del_node | length > 0
+          - del_node in groups['rke2_agent']
+          - del_node not in groups['rke2_server']
+        fail_msg: "必须通过 -e del_node=<节点名> 指定 [rke2_agent] 中的 worker 节点"
+        quiet: true
+
+- name: 从集群驱逐 worker 节点
+  hosts: "{{ groups['rke2_server'][0] }}"
+  gather_facts: false
+  vars_files:
+    - "{{ env_dir }}/secretsRoot.yml"
+    - "{{ env_dir }}/site.yml"
+  any_errors_fatal: true
+  become: yes
+  become_method: sudo
+  vars:
+    ansible_become_pass: "{{ servers[inventory_hostname].rootpass | b64decode }}"
+  tasks:
+    - name: 检查节点是否存在于集群
+      shell: |
+        export KUBECONFIG=/home/{{ global.k8s_user.user }}/.kube/config
+        export PATH=$PATH:{{ global.rke2_data_dir }}/bin
+        kubectl get node {{ del_node | quote }} --ignore-not-found -o name
+      register: del_node_check
+      changed_when: false
+
+    - name: 驱逐节点上的 Pod
+      shell: |
+        export KUBECONFIG=/home/{{ global.k8s_user.user }}/.kube/config
+        export PATH=$PATH:{{ global.rke2_data_dir }}/bin
+        kubectl drain {{ del_node | quote }} --ignore-daemonsets --delete-emptydir-data --force --timeout=300s
+      when: del_node_check.stdout | trim | length > 0
+
+    - name: 节点不在集群中, 跳过 drain
+      debug:
+        msg: "节点 {{ del_node }} 不在集群中, 跳过 drain/delete, 继续执行卸载"
+      when: del_node_check.stdout | trim | length == 0
+
+- name: 卸载 worker 节点上的 RKE2
+  hosts: "{{ del_node }}"
+  gather_facts: false
+  vars_files:
+    - "{{ env_dir }}/secretsRoot.yml"
+    - "{{ env_dir }}/site.yml"
+  any_errors_fatal: true
+  become: yes
+  become_method: sudo
+  vars:
+    ansible_become_pass: "{{ servers[inventory_hostname].rootpass | b64decode }}"
+  tasks:
+    - name: 检查 RKE2 卸载脚本是否存在
+      stat:
+        path: /usr/local/bin/rke2-uninstall.sh
+      register: rke2_uninstall_script
+
+    - name: 卸载脚本缺失
+      fail:
+        msg: "未找到 /usr/local/bin/rke2-uninstall.sh, 无法卸载 {{ inventory_hostname }}"
+      when: not rke2_uninstall_script.stat.exists
+
+    - name: 执行 RKE2 卸载脚本
+      shell: /usr/local/bin/rke2-uninstall.sh
+      when: rke2_uninstall_script.stat.exists
+
+- name: 从集群删除 worker 节点
+  hosts: "{{ groups['rke2_server'][0] }}"
+  gather_facts: false
+  vars_files:
+    - "{{ env_dir }}/secretsRoot.yml"
+    - "{{ env_dir }}/site.yml"
+  any_errors_fatal: true
+  become: yes
+  become_method: sudo
+  vars:
+    ansible_become_pass: "{{ servers[inventory_hostname].rootpass | b64decode }}"
+  tasks:
+    - name: 从集群删除节点
+      shell: |
+        export KUBECONFIG=/home/{{ global.k8s_user.user }}/.kube/config
+        export PATH=$PATH:{{ global.rke2_data_dir }}/bin
+        kubectl delete node {{ del_node | quote }} --ignore-not-found

@@ -23,7 +23,7 @@
     export KUBECONFIG=/home/{{ global.k8s_user.user }}/.kube/config
     export PATH=$PATH:{{ global.rke2_data_dir }}/bin
     kubectl label node {{ item }} node-role.kubernetes.io/worker=true --overwrite
-  loop: "{{ groups['rke2_agent'] }}"
+  loop: "{{ rke2_label_nodes | default(groups['rke2_agent']) }}"
   delegate_to: "{{ groups['rke2_server'][0] }}"
   run_once: true
 
@@ -62,7 +62,7 @@
     export KUBECONFIG=/home/{{ global.k8s_user.user }}/.kube/config
     export PATH=$PATH:{{ global.rke2_data_dir }}/bin
     kubectl label node {{ item }} role=infra component=gateway-api --overwrite
-  loop: "{{ groups['gateway_infra_nodes'] }}"
+  loop: "{{ rke2_gateway_label_nodes | default(groups['gateway_infra_nodes']) }}"
   delegate_to: "{{ groups['rke2_server'][0] }}"
   vars:
     ansible_become_pass: "{{ servers[groups['rke2_server'][0]].rootpass | b64decode }}"

@@ -138,6 +138,55 @@ parse_hosts() {
   ' "${hosts_file}"
 }
 
+require_worker_node() {
+  local env_dir="$1" node_name="$2"
+  local is_worker=0 is_master=0 group host ip
+  while read -r group host ip; do
+    [[ "${host}" == "${node_name}" ]] || continue
+    case "${group}" in
+      worker) is_worker=1 ;;
+      master) is_master=1 ;;
+    esac
+  done < <(parse_hosts "${env_dir}/hosts")
+  if [[ "${is_master}" -eq 1 ]]; then
+    logger error "节点 ${node_name} 属于 [rke2_server], 仅支持 worker 节点"
+    exit 2
+  fi
+  if [[ "${is_worker}" -ne 1 ]]; then
+    logger error "节点 ${node_name} 不在 ${env_dir}/hosts 的 [rke2_agent] 组中"
+    exit 2
+  fi
+}
+
+node_ip() {
+  local env_dir="$1" node_name="$2"
+  parse_hosts "${env_dir}/hosts" \
+    | awk -v n="${node_name}" '$1 == "worker" && $2 == n { print $3; exit }'
+}
+
+comment_hosts_node() {
+  local hosts_file="$1" node_name="$2" tmp
+  tmp="$(mktemp)" || { logger error "mktemp 失败"; exit 1; }
+  if awk -v node="${node_name}" '
+    /^[[:space:]]*\[/ {
+      section = ($0 ~ /^[[:space:]]*\[(rke2_agent|gateway_infra_nodes)\]/) ? 1 : 0
+      print; next
+    }
+    section && $0 !~ /^[[:space:]]*#/ && $1 == node { print "#" $0; next }
+    { print }
+  ' "${hosts_file}" > "${tmp}"; then
+    mv "${tmp}" "${hosts_file}" || {
+      rm -f "${tmp}"
+      logger error "注释 ${hosts_file} 失败"
+      exit 1
+    }
+  else
+    rm -f "${tmp}"
+    logger error "注释 ${hosts_file} 失败"
+    exit 1
+  fi
+}
+
 vault_view() {
   local secrets_file="$1"
   ansible-vault view "${secrets_file}" 2>/dev/null
@@ -184,6 +233,8 @@ usage() {
   ./rke2ctl list                                             列出全部环境 (sample 除外)
   ./rke2ctl new   <环境名>                                   创建新部署环境, 自动加密 secrets.yml 与 secretsRoot.yml 并建 packages_rke2 目录
   ./rke2ctl del   <环境名>                                   删除部署环境 (inventory/ 与 packages_rke2/ 下同名目录)
+  ./rke2ctl add-worker <环境名> <节点名>                     新增 worker 节点 (只作用于该节点)
+  ./rke2ctl del-worker <环境名> <节点名>                     下线 worker 节点 (drain + 卸载 RKE2 + 注释 hosts)
   ./rke2ctl setup install <环境名> ssh-copy                   发 SSH 公钥
   ./rke2ctl setup install <环境名> <rke2-server|rke2-agent|all>  部署 k8s-master、k8s-worker, all 为先部署 rke2-server 再部署 rke2-agent
   ./rke2ctl download <环境名>                                离线下载 RKE2 安装包至 packages_rke2/<环境名>/<版本>/<架构> (仅下载, 不校验)
@@ -198,6 +249,8 @@ usage() {
   ./rke2ctl setup install cq-moone-k45 rke2-server           部署 k8s-master
   ./rke2ctl setup install cq-moone-k45 rke2-agent            部署 k8s-worker
   ./rke2ctl setup install cq-moone-k45 all                   先部署 k8s-master 再部署 k8s-worker
+  ./rke2ctl add-worker cq-moone-k45 cq-moone-k45-worker1     新增 worker
+  ./rke2ctl del-worker cq-moone-k45 cq-moone-k45-worker1     下线 worker
 
 EOF
 }
@@ -343,6 +396,99 @@ cmd_del() {
       logger info "已取消, 未删除任何文件"
       ;;
   esac
+}
+
+cmd_add_worker() {
+  [[ $# -eq 2 ]] || {
+    logger error "add-worker 需要 2 个参数: 环境名 节点名"
+    usage >&2
+    exit 2
+  }
+  local env_name="$1" node_name="$2"
+
+  require_valid_env "${env_name}"
+
+  local env_dir="${INVENTORY_DIR}/${env_name}"
+  [[ -d "${env_dir}" ]] || {
+    logger error "环境 ${env_name} 不存在: ${env_dir}"
+    exit 2
+  }
+  [[ -f "${env_dir}/hosts" ]] || {
+    logger error "缺少 ${env_dir}/hosts"
+    exit 1
+  }
+  require_worker_node "${env_dir}" "${node_name}"
+  require_cmd ansible-playbook "请先安装 ansible"
+
+  logger info "开始新增 worker: ${env_name}/${node_name}"
+  logger info "执行: ansible-playbook -i inventory/${env_name}/hosts"\
+    "--ask-vault-pass -e env_dir=${env_dir} --limit ${node_name} playbooks/add-worker.yml"
+  ansible-playbook -i "inventory/${env_name}/hosts" \
+      --ask-vault-pass -e "env_dir=${env_dir}" \
+      --limit "${node_name}" "playbooks/add-worker.yml"
+  local rc=$?
+  if [[ "${rc}" -ne 0 ]]; then
+    logger error "新增 worker 失败: ${node_name} (退出码 ${rc}: 1=执行错误"\
+      "2=主机不可达 3=解析错误 99=中断)"
+    exit "${rc}"
+  fi
+  logger info "worker 新增完成: ${node_name} (退出码 0)"
+  exit 0
+}
+
+cmd_del_worker() {
+  [[ $# -eq 2 ]] || {
+    logger error "del-worker 需要 2 个参数: 环境名 节点名"
+    usage >&2
+    exit 2
+  }
+  local env_name="$1" node_name="$2"
+
+  require_valid_env "${env_name}"
+
+  local env_dir="${INVENTORY_DIR}/${env_name}"
+  [[ -d "${env_dir}" ]] || {
+    logger error "环境 ${env_name} 不存在: ${env_dir}"
+    exit 2
+  }
+  [[ -f "${env_dir}/hosts" ]] || {
+    logger error "缺少 ${env_dir}/hosts"
+    exit 1
+  }
+  require_worker_node "${env_dir}" "${node_name}"
+
+  local ip answer
+  ip="$(node_ip "${env_dir}" "${node_name}")"
+  read -r -p "请确定是否下线 worker ${node_name} (${ip})? (Yes|No): " answer
+  case "${answer,,}" in
+    yes|y) ;;
+    *)
+      logger info "已取消, 未做任何变更"
+      exit 0
+      ;;
+  esac
+
+  require_cmd ansible-playbook "请先安装 ansible"
+  logger info "开始下线 worker: ${env_name}/${node_name}"
+  logger info "执行: ansible-playbook -i inventory/${env_name}/hosts"\
+    "--ask-vault-pass -e env_dir=${env_dir} -e del_node=${node_name} playbooks/del-worker.yml"
+  ansible-playbook -i "inventory/${env_name}/hosts" \
+      --ask-vault-pass -e "env_dir=${env_dir}" -e "del_node=${node_name}" \
+      "playbooks/del-worker.yml"
+  local rc=$?
+  if [[ "${rc}" -ne 0 ]]; then
+    logger error "下线 worker 失败: ${node_name} (退出码 ${rc}: 1=执行错误"\
+      "2=主机不可达 3=解析错误 99=中断)"
+    logger warn "节点可能已被 drain, 如需恢复调度: kubectl uncordon ${node_name}"
+    exit "${rc}"
+  fi
+
+  comment_hosts_node "${env_dir}/hosts" "${node_name}"
+  logger info "已注释 ${env_dir}/hosts 中 [rke2_agent] / [gateway_infra_nodes] 的节点行"
+  logger warn "secretsRoot.yml 中的 ${node_name} 密码未删除, 如需清理请执行:"\
+    "ansible-vault edit ${env_dir}/secretsRoot.yml"
+  logger info "worker 下线完成: ${node_name} (退出码 0)"
+  exit 0
 }
 
 cmd_setup() {
@@ -553,13 +699,30 @@ _rke2ctl_envs() {
   printf '%s\n' "${envs[@]}"
 }
 
+_rke2ctl_workers() {
+  local env="$1"
+  local hosts_file="__RKE2_REPO_ROOT__/inventory/${env}/hosts"
+  local in_agent=0 line node
+  [[ -f "${hosts_file}" ]] || return 0
+  while IFS= read -r line; do
+    if [[ "${line}" =~ ^[[:space:]]*\[([^]]+)\] ]]; then
+      if [[ "${BASH_REMATCH[1]}" == "rke2_agent" ]]; then in_agent=1; else in_agent=0; fi
+      continue
+    fi
+    [[ "${in_agent}" -eq 1 ]] || continue
+    [[ "${line}" =~ ^[[:space:]]*(#|$) ]] && continue
+    node="${line%%[[:space:]]*}"
+    printf '%s\n' "${node}"
+  done < "${hosts_file}"
+}
+
 _rke2ctl() {
   local cur
   COMPREPLY=()
   cur="${COMP_WORDS[COMP_CWORD]}"
 
   if [[ "${COMP_CWORD}" -eq 1 ]]; then
-    mapfile -t COMPREPLY < <(compgen -W "new del list setup download validate push help bash-completion" -- "${cur}")
+    mapfile -t COMPREPLY < <(compgen -W "new del list setup add-worker del-worker download validate push help bash-completion" -- "${cur}")
     return 0
   fi
 
@@ -578,6 +741,13 @@ _rke2ctl() {
     del|download|validate|push)
       if [[ "${COMP_CWORD}" -eq 2 ]]; then
         mapfile -t COMPREPLY < <(compgen -W "$(_rke2ctl_envs)" -- "${cur}")
+      fi
+      ;;
+    add-worker|del-worker)
+      if [[ "${COMP_CWORD}" -eq 2 ]]; then
+        mapfile -t COMPREPLY < <(compgen -W "$(_rke2ctl_envs)" -- "${cur}")
+      elif [[ "${COMP_CWORD}" -eq 3 ]]; then
+        mapfile -t COMPREPLY < <(compgen -W "$(_rke2ctl_workers "${COMP_WORDS[2]}")" -- "${cur}")
       fi
       ;;
   esac
@@ -1130,6 +1300,8 @@ main() {
   case "${cmd}" in
     new)          shift; cmd_new "$@" ;;
     del)          shift; cmd_del "$@" ;;
+    add-worker)   shift; cmd_add_worker "$@" ;;
+    del-worker)   shift; cmd_del_worker "$@" ;;
     list)         shift; cmd_list "$@" ;;
     setup)        shift; cmd_setup "$@" ;;
     d|download)   shift; cmd_download "$@" ;;

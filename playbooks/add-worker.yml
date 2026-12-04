@@ -1,0 +1,16 @@
+---
+- name: 新增 rke2-agent 节点
+  hosts: rke2_agent
+  vars_files:
+    - "{{ env_dir }}/secretsRoot.yml"
+    - "{{ env_dir }}/site.yml"
+  any_errors_fatal: true
+  become: yes
+  become_method: sudo
+  vars:
+    ansible_become_pass: "{{ servers[inventory_hostname].rootpass | b64decode }}"
+    rke2_label_nodes: "{{ ansible_play_hosts }}"
+    rke2_gateway_label_nodes: "{{ ansible_play_hosts | intersect(groups['gateway_infra_nodes'] | default([])) }}"
+  roles:
+    - prepare
+    - rke2-agent

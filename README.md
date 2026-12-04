@@ -32,7 +32,9 @@ RKE2Ops/
 ├── playbooks/
 │   ├── all.yml                 # 一键部署 master + worker (一次输入 vault 密码)
 │   ├── rke2-server.yml         # 部署 master
-│   └── rke2-agent.yml          # 部署 worker
+│   ├── rke2-agent.yml          # 部署 worker
+│   ├── add-worker.yml          # 新增单台 worker
+│   └── del-worker.yml          # 下线单台 worker (drain + 卸载)
 ├── roles/
 │   ├── prepare/                # 基础初始化 (用户, 目录, 离线包分发)
 │   ├── rke2-server/            # 含 98-kube-vip.yaml.j2 (HA 清单)
@@ -143,6 +145,8 @@ admin@Ubuntu-Desktop:~/RKE2Ops$ ./rke2ctl setup cq-moone all
 | `rke2ctl list` | 列出全部环境 |
 | `rke2ctl new <环境名>` | 创建环境, 复制模板, 加密 secrets |
 | `rke2ctl del <环境名>` | 删除环境（inventory 与 packages_rke2 同名目录） |
+| `rke2ctl add-worker <环境名> <节点名>` | 新增 worker 节点（prepare + rke2-agent，仅作用于该节点） |
+| `rke2ctl del-worker <环境名> <节点名>` | 下线 worker 节点（drain + 卸载 RKE2，自动注释 hosts） |
 | `rke2ctl download <环境名>` | 离线下载安装包 + kube-vip 镜像包|
 | `rke2ctl push <环境名> [registry]` | 镜像导入私有仓库（内网） |
 | `rke2ctl setup <环境名> <ssh-copy>` | 分发公钥 |
