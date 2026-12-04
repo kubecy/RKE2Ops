@@ -61,7 +61,7 @@
       ---
       {{ lookup('file', f) }}
       {% endfor %}
-    dest: "{{ global.rke2_data_dir }}/server/manifests/91-rke2-gatewayAPI-crds.yaml"
+    dest: "{{ global.rke2_data_dir }}/server/manifests/91-rke2-gatewayapi-crds.yaml"
     owner: root
     group: root
     mode: '0644'

@@ -22,7 +22,7 @@ cq-moone-worker1 ansible_host=192.168.1.71 #ansible_host_ipv6=fd15:4ba5:5a2b:100
 
 ## Ingress Controller 节点
 ## ============================================================
-#[gateway_infra_nodes]
+[gateway_infra_nodes]
 cq-moone-worker1
 #cq-moone-worker2
 
